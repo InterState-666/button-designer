@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#363b46"/><stop offset="1" stop-color="#14161b"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/><stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="val" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#ff4f3a"/><stop offset="1" stop-color="#ffb347"/>
+    </linearGradient>
+    <radialGradient id="knob" cx="0.4" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#6c7380"/><stop offset="0.55" stop-color="#3a3f49"/><stop offset="1" stop-color="#1d2026"/>
+    </radialGradient>
+    <linearGradient id="knobedge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9aa1ad"/><stop offset="1" stop-color="#121418"/>
+    </linearGradient>
+    <radialGradient id="knobshadow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.7" stop-color="#000" stop-opacity="0.55"/><stop offset="1" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="pill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5fb4ff"/><stop offset="1" stop-color="#1f6fe0"/>
+    </linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.05"/>
+    </linearGradient>
+    <linearGradient id="drop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.35"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="112" width="824" height="824" rx="185" fill="url(#drop)"/>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <rect x="102" y="102" width="820" height="820" rx="183" fill="none" stroke="url(#rim)" stroke-width="4"/>
+  <circle cx="296.3" cy="685.7" r="11" fill="#ffb066"/><circle cx="221.9" cy="564.3" r="7" fill="#ffb066"/><circle cx="210.8" cy="422.3" r="7" fill="#ffb066"/><circle cx="265.2" cy="290.7" r="7" fill="#ffb066"/><circle cx="373.5" cy="198.2" r="7" fill="#ffb066"/><circle cx="512.0" cy="165.0" r="11" fill="#ffb066"/><circle cx="650.5" cy="198.2" r="7" fill="#ffb066"/><circle cx="758.8" cy="290.7" r="7" fill="#ffb066"/><circle cx="813.2" cy="422.3" r="7" fill="#4a505c"/><circle cx="802.1" cy="564.3" r="7" fill="#4a505c"/><circle cx="727.7" cy="685.7" r="11" fill="#4a505c"/>
+  <path d="M 335.2 646.8 A 250 250 0 1 1 688.8 646.8" fill="none" stroke="#0d0f12" stroke-width="40" stroke-linecap="round"/>
+  <path d="M 335.2 646.8 A 250 250 0 1 1 714.3 323.1" fill="none" stroke="url(#val)" stroke-width="40" stroke-linecap="round"/>
+  <circle cx="512" cy="484" r="200" fill="url(#knobshadow)"/>
+  <circle cx="512" cy="470" r="178" fill="url(#knobedge)"/>
+  <circle cx="512" cy="470" r="168" fill="url(#knob)"/>
+  <line x1="562.2" y1="433.6" x2="625.3" y2="387.7" stroke="#ff8a3d" stroke-width="26" stroke-linecap="round"/>
+  <rect x="322" y="756" width="380" height="108" rx="54" fill="#0b0d10" opacity="0.6"/>
+  <rect x="322" y="748" width="380" height="108" rx="54" fill="url(#pill)"/>
+  <rect x="340" y="756" width="344" height="48" rx="24" fill="url(#gloss)"/>
+</svg>

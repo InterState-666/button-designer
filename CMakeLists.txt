@@ -35,7 +35,12 @@ qt_add_resources(bdcore "bd_icon_tags"
 qt_add_resources(bdcore "bd_presets"
     PREFIX "/presets" BASE presets FILES ${BD_PRESETS})
 
+# App icon: regenerate with scripts/make-icon.sh after editing ButtonDesigner.svg.
+set(BD_APP_ICON ${CMAKE_CURRENT_SOURCE_DIR}/resources/app-icon/ButtonDesigner.icns)
+set_source_files_properties(${BD_APP_ICON} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+
 qt_add_executable(ButtonDesigner MACOSX_BUNDLE
+    ${BD_APP_ICON}
     src/app/main.cpp
     src/app/MainWindow.h          src/app/MainWindow.cpp
     src/app/BoundPanel.h          src/app/BoundPanel.cpp
@@ -60,6 +65,7 @@ target_link_libraries(ButtonDesigner PRIVATE bdcore Qt6::Widgets)
 set_target_properties(ButtonDesigner PROPERTIES
     MACOSX_BUNDLE_BUNDLE_NAME "Button Designer"
     MACOSX_BUNDLE_GUI_IDENTIFIER "local.buttondesigner"
+    MACOSX_BUNDLE_ICON_FILE ButtonDesigner.icns
     MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
 )
 
