@@ -65,7 +65,9 @@ QSizeF bodySize(const ButtonStyle& off, const ButtonStyle& on, const StripSettin
                 ButtonStyle s = *base;
                 s.shape.type = type;
                 s.shape.pill = false;
-                s.text.text = t.labelPlace == StripLabelPlace::OnButton ? t.labelAt(i) : QString();
+                s.text.text = t.buttonLabel(i);
+                if (t.ledCentre)
+                    s.icon.svgPath.clear();
                 s.transform = TransformStyle();
                 size = size.expandedTo(ButtonRenderer::layout(s).buttonRect.size());
             }
@@ -170,7 +172,7 @@ Geometry geometry(const ButtonStyle& off, const ButtonStyle& on, const StripSett
     QRectF all;
     for (const QRectF& r : g.bodies)
         all |= r;
-    if (t.labelPlace != StripLabelPlace::OnButton) {
+    if (t.labelsBeside()) {
         const bool before = t.labelPlace == StripLabelPlace::Before;
         for (int i = 0; i < n; ++i) {
             const QString text = t.labelAt(i);
@@ -246,14 +248,20 @@ ButtonStyle sizedStyle(const ButtonStyle& off, const ButtonStyle& on, const Stri
                        QSizeF body)
 {
     ButtonStyle s = selected && t.selectedUsesEnd ? on : off;
-    if (selected && t.optionColorsEnabled && i < t.selectedColors.size() && t.selectedColors[i].isValid()) {
-        const QColor c = t.selectedColors[i];
+    const QVector<QColor>& fills = selected ? t.selectedColors : t.unselectedColors;
+    if (t.optionColorsEnabled && i < fills.size() && fills[i].isValid()) {
+        const QColor c = fills[i];
         const QColor base = s.fill.color1;
         s.fill.color2 = shifted(c, base, s.fill.color2);
         s.fill.middleColor = shifted(c, base, s.fill.middleColor);
         s.fill.color1 = c;
     }
-    s.text.text = t.labelPlace == StripLabelPlace::OnButton ? t.labelAt(i) : QString();
+    s.text.text = t.buttonLabel(i);
+    if (t.ledCentre) {
+        // The LED alone in the middle of the button.
+        s.icon.svgPath.clear();
+        s.led.position = LedPosition::InsideLeft; // with nothing else on the button it sits in the middle
+    }
     s.transform = TransformStyle();
     s.reflection.enabled = false; // the whole strip gets the reflection
     if (s.led.enabled) {
@@ -263,6 +271,8 @@ ButtonStyle sizedStyle(const ButtonStyle& off, const ButtonStyle& on, const Stri
         }
         if (t.optionColorsEnabled && i < t.ledColors.size() && t.ledColors[i].isValid())
             s.led.onColor = t.ledColors[i];
+        if (t.optionColorsEnabled && i < t.ledOffColors.size() && t.ledOffColors[i].isValid())
+            s.led.offColor = t.ledOffColors[i];
     }
     s.shape.type = t.shape == StripShape::Round      ? ShapeType::Ellipse
                    : t.shape == StripShape::Triangle ? ShapeType::Triangle

@@ -480,8 +480,9 @@ void ControlPanel::buildStrip()
     addChoice<StripLabelPlace>(lb, tr("Labels"), &t.labelPlace,
                                {{tr("On the buttons"), StripLabelPlace::OnButton},
                                 {tr("Above / left of the buttons"), StripLabelPlace::Before},
-                                {tr("Below / right of the buttons"), StripLabelPlace::After}});
-    auto beside = [&t] { return t.labelPlace != StripLabelPlace::OnButton; };
+                                {tr("Below / right of the buttons"), StripLabelPlace::After},
+                                {tr("No labels"), StripLabelPlace::None}});
+    auto beside = [&t] { return t.labelsBeside(); };
     showRowIf(lb, addNumber(lb, tr("Text size"), &t.labelSize, 4, 200, tr(" px"), 1), beside);
     showRowIf(lb, addColor(lb, tr("Colour"), &t.labelColor), beside);
     showRowIf(lb, addColor(lb, tr("Selected colour"), &t.labelSelectedColor), beside);
@@ -490,9 +491,13 @@ void ControlPanel::buildStrip()
     auto* editLabels = new QPushButton(tr("Edit Labels…"));
     editLabels->setToolTip(tr("Type each option's label; leave one empty for its number"));
     lb->addRow(QString(), editLabels);
+    showRowIf(lb, editLabels, [&t] { return t.labelPlace != StripLabelPlace::None; });
     connect(editLabels, &QPushButton::clicked, this, &ControlPanel::editStripLabels);
+    QWidget* centre = addCheck(lb, tr("LED in the centre of each button"), &t.ledCentre);
+    centre->setToolTip(tr("Puts the LED in the middle of the button, with no label or icon on it "
+                          "(labels beside the strip still show). Turn the LED on in the Style tab."));
     auto* lbNote = new QLabel(tr("Labels on the buttons use the Style tab's text settings; set the LED's "
-                                 "position there (e.g. Inside, above the label)."));
+                                 "position there (e.g. Inside, above the label), or put it in the centre above."));
     lbNote->setWordWrap(true);
     lbNote->setStyleSheet(QStringLiteral("color: palette(placeholder-text);"));
     lb->addRow(lbNote);
@@ -504,10 +509,14 @@ void ControlPanel::buildStrip()
     addCheck(sel, tr("LED lit (the others off)"), &t.selectedLed);
     addCheck(sel, tr("Add a frame with nothing selected"), &t.noneFrame);
     addCheck(sel, tr("Colour for each option"), &t.optionColorsEnabled);
-    auto* colours = new QPushButton(tr("Option Colours…"));
-    colours->setToolTip(tr("Give each option its own selected colour and LED colour"));
+    auto* colours = new QPushButton(tr("Button Colours…"));
+    colours->setToolTip(tr("Give each option's button its own unselected (off) and selected (on) colour"));
     sel->addRow(QString(), colours);
-    connect(colours, &QPushButton::clicked, this, &ControlPanel::editOptionColors);
+    connect(colours, &QPushButton::clicked, this, [this] { editOptionColors(false); });
+    auto* ledColours = new QPushButton(tr("LED Colours…"));
+    ledColours->setToolTip(tr("Give each option's LED its own off and on colour"));
+    sel->addRow(QString(), ledColours);
+    connect(ledColours, &QPushButton::clicked, this, [this] { editOptionColors(true); });
     auto* selNote = new QLabel(tr("Include Pressed (above the preview) adds a second row of frames with each "
                                   "option held down."));
     selNote->setWordWrap(true);
@@ -558,31 +567,33 @@ void ControlPanel::editStripLabels()
     dlg->show();
 }
 
-void ControlPanel::editOptionColors()
+void ControlPanel::editOptionColors(bool led)
 {
+    // Each option's on (selected / lit) and off (unselected / unlit) colour.
     const StripSettings& t = m_settings.strip;
     TickColorsDialog::Spec spec;
-    spec.title = tr("Option Colours");
+    spec.title = led ? tr("LED Colours") : tr("Button Colours");
     spec.count = std::clamp(t.count, 2, 16);
-    spec.color = m_selectedBaseColor;
-    spec.colors = t.selectedColors;
-    spec.offColor = m_ledBaseColor;
-    spec.offColors = t.ledColors;
+    spec.color = led ? m_ledBaseColor : m_selectedBaseColor;
+    spec.colors = led ? t.ledColors : t.selectedColors;
+    spec.offColor = led ? m_ledOffBaseColor : m_unselectedBaseColor;
+    spec.offColors = led ? t.ledOffColors : t.unselectedColors;
     spec.rowHeader = tr("Option");
     spec.valueHeader.clear();
-    spec.litHeader = tr("Selected");
-    spec.offHeader = tr("LED");
-    spec.litFill = tr("Selected colours");
-    spec.offFill = tr("LED colours");
+    spec.litHeader = led ? tr("On") : tr("Selected (on)");
+    spec.offHeader = led ? tr("Off") : tr("Unselected (off)");
+    spec.litFill = led ? tr("On colours") : tr("Selected colours");
+    spec.offFill = led ? tr("Off colours") : tr("Unselected colours");
     spec.whereHeader = tr("Label");
     spec.where = [t](int i) { return t.labelAt(i); };
     auto* dlg = new TickColorsDialog(spec, this);
     dlg->setAttribute(Qt::WA_DeleteOnClose);
     connect(dlg, &TickColorsDialog::colorsChanged, this,
-            [this](const QVector<QColor>& colors, const QVector<QColor>& leds) {
-        m_settings.strip.selectedColors = colors;
-        m_settings.strip.ledColors = leds;
-        m_settings.strip.optionColorsEnabled = true; // using the window turns the option on
+            [this, led](const QVector<QColor>& on, const QVector<QColor>& off) {
+        StripSettings& st = m_settings.strip;
+        (led ? st.ledColors : st.selectedColors) = on;
+        (led ? st.ledOffColors : st.unselectedColors) = off;
+        st.optionColorsEnabled = true; // using the window turns the option on
         syncAll();
         onEdited();
     });

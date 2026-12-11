@@ -216,7 +216,8 @@ struct MeterSettings {
 // The buttons use the Start style (unselected) and End style (selected).
 enum class StripShape { Rectangle, Round, Triangle };
 enum class StripTriangle { Up, Down, Left, Right, Alternate };
-enum class StripLabelPlace { OnButton, Before, After }; // Before = above / left, After = below / right
+// Before = above / left, After = below / right; None = no labels at all.
+enum class StripLabelPlace { OnButton, Before, After, None };
 
 struct StripSettings {
     FaderOrientation orientation = FaderOrientation::Horizontal;
@@ -240,6 +241,13 @@ struct StripSettings {
     {
         return i >= 0 && i < labels.size() && !labels[i].isEmpty() ? labels[i] : QString::number(i + 1);
     }
+    bool labelsBeside() const { return labelPlace == StripLabelPlace::Before || labelPlace == StripLabelPlace::After; }
+    // The label drawn on button i (none when the LED takes the centre).
+    QString buttonLabel(int i) const
+    {
+        return labelPlace == StripLabelPlace::OnButton && !ledCentre ? labelAt(i) : QString();
+    }
+    bool ledCentre = false;          // each button's LED in its centre (no label or icon on the button)
 
     // How the selected option shows (any combination).
     bool selectedUsesEnd = true;     // the End style
@@ -247,10 +255,13 @@ struct StripSettings {
     bool selectedLed = true;         // its LED lit, the others off
     bool noneFrame = false;          // an extra first frame with nothing selected
 
-    // Per-option colours of the selected button and its LED.
+    // Per-option colours: each button's fill when unselected (off) and selected (on), and
+    // its LED's off and on colours. Missing entries keep the style's colours.
     bool optionColorsEnabled = false;
-    QVector<QColor> selectedColors;  // into the End style's first fill colour
-    QVector<QColor> ledColors;       // the LED's on colour
+    QVector<QColor> unselectedColors; // into the Start style's first fill colour
+    QVector<QColor> selectedColors;   // into the End style's first fill colour
+    QVector<QColor> ledOffColors;     // the LED's off colour
+    QVector<QColor> ledColors;        // the LED's on colour
 
     // A panel behind the strip.
     bool housing = false;
