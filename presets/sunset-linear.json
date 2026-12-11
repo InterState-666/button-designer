@@ -1,0 +1,49 @@
+{
+  "text": {
+    "text": "Continue",
+    "color": "#ffffffff",
+    "size": 20,
+    "fontFamily": "Helvetica Neue",
+    "bold": true,
+    "italic": true
+  },
+  "icon": {
+    "svgPath": ":/icons/lucide/play.svg",
+    "position": "after",
+    "sizePercent": 70,
+    "spacing": 6
+  },
+  "fill": {
+    "type": "linear",
+    "angle": 135,
+    "color1": "#fff97316",
+    "color2": "#ff9333ea",
+    "useMiddle": true,
+    "middleColor": "#ffec4899",
+    "middlePosition": 50
+  },
+  "shape": {
+    "mode": "fit",
+    "paddingX": 22,
+    "paddingY": 10,
+    "radius": 0
+  },
+  "gloss": {
+    "enabled": true,
+    "type": "band",
+    "opacity": 30,
+    "sizePercent": 50
+  },
+  "shadow": {
+    "enabled": true,
+    "blur": 0,
+    "color": "#ff000000",
+    "opacity": 80,
+    "offsetX": 4,
+    "offsetY": 4
+  },
+  "pressed": {
+    "brightness": 10,
+    "offset": 3
+  }
+}

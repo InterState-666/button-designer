@@ -1,0 +1,17 @@
+# Build output
+build/
+build-*/
+dist/
+*.app
+*.dmg
+CMakeUserPresets.json
+CMakeLists.txt.user
+*.user
+
+# Editors and macOS
+.DS_Store
+.vscode/
+.idea/
+
+# Old code kept locally only (removed AI feature)
+_removed-ai-*/

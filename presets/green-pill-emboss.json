@@ -1,0 +1,53 @@
+{
+  "text": {
+    "text": "START\nGAME",
+    "color": "#fffffde7",
+    "size": 18,
+    "fontFamily": "Helvetica Neue",
+    "bold": true
+  },
+  "textOutline": {
+    "enabled": true,
+    "size": 2,
+    "color": "#ff14532d"
+  },
+  "fill": {
+    "type": "radial",
+    "color1": "#ff86efac",
+    "color2": "#ff15803d",
+    "opacity": 100
+  },
+  "shape": {
+    "mode": "fixed",
+    "width": 180,
+    "height": 64,
+    "pill": true
+  },
+  "emboss": {
+    "enabled": true,
+    "radius": 4,
+    "intensity": 60
+  },
+  "shadow": {
+    "enabled": true,
+    "blur": 4,
+    "color": "#ff000000",
+    "opacity": 50,
+    "offsetX": 0,
+    "offsetY": 3
+  },
+  "shadow2": {
+    "enabled": true,
+    "blur": 14,
+    "color": "#ff22c55e",
+    "opacity": 50,
+    "offsetX": 0,
+    "offsetY": 0
+  },
+  "pressed": {
+    "brightness": -15,
+    "offset": 2,
+    "invertEmboss": true,
+    "insetShadows": true
+  }
+}

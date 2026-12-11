@@ -1,0 +1,137 @@
+{
+  "version": 2,
+  "control": "knob",
+  "start": {
+    "text": {
+      "text": "",
+      "color": "#ffffffff",
+      "size": 22,
+      "fontFamily": "Helvetica Neue",
+      "bold": true
+    },
+    "textShadow": {
+      "enabled": true,
+      "blur": 2,
+      "color": "#ff000000",
+      "opacity": 50,
+      "offsetX": 0,
+      "offsetY": 1
+    },
+    "fill": {
+      "type": "radial",
+      "color1": "#ff4b5563",
+      "color2": "#ff111827",
+      "opacity": 100
+    },
+    "shape": {
+      "mode": "fixed",
+      "paddingX": 26,
+      "paddingY": 12,
+      "pill": false,
+      "radius": 10,
+      "type": "ellipse",
+      "width": 72,
+      "height": 72
+    },
+    "gloss": {
+      "enabled": true,
+      "type": "highlight",
+      "opacity": 25,
+      "sizePercent": 45,
+      "inset": 4
+    },
+    "border": {
+      "enabled": true,
+      "size": 2,
+      "color": "#ff000000"
+    },
+    "shadow": {
+      "enabled": true,
+      "blur": 8,
+      "color": "#ff000000",
+      "opacity": 60,
+      "offsetX": 0,
+      "offsetY": 4
+    },
+    "emboss": {
+      "enabled": true,
+      "radius": 3,
+      "intensity": 45
+    },
+    "pressed": {
+      "brightness": -12,
+      "offset": 3,
+      "invertEmboss": true,
+      "insetShadows": false
+    }
+  },
+  "end": {
+    "text": {
+      "text": "",
+      "color": "#ffffffff",
+      "size": 22,
+      "fontFamily": "Helvetica Neue",
+      "bold": true
+    },
+    "textShadow": {
+      "enabled": true,
+      "blur": 2,
+      "color": "#ff000000",
+      "opacity": 50,
+      "offsetX": 0,
+      "offsetY": 1
+    },
+    "fill": {
+      "type": "radial",
+      "color1": "#ff4b5563",
+      "color2": "#ff111827",
+      "opacity": 100
+    },
+    "shape": {
+      "mode": "fixed",
+      "paddingX": 26,
+      "paddingY": 12,
+      "pill": false,
+      "radius": 10,
+      "type": "ellipse",
+      "width": 72,
+      "height": 72
+    },
+    "gloss": {
+      "enabled": true,
+      "type": "highlight",
+      "opacity": 25,
+      "sizePercent": 45,
+      "inset": 4
+    },
+    "border": {
+      "enabled": true,
+      "size": 2,
+      "color": "#ff000000"
+    },
+    "shadow": {
+      "enabled": true,
+      "blur": 8,
+      "color": "#ff000000",
+      "opacity": 60,
+      "offsetX": 0,
+      "offsetY": 4
+    },
+    "emboss": {
+      "enabled": true,
+      "radius": 3,
+      "intensity": 45
+    },
+    "pressed": {
+      "brightness": -12,
+      "offset": 3,
+      "invertEmboss": true,
+      "insetShadows": false
+    }
+  },
+  "animation": {
+    "enabled": false,
+    "frames": 64
+  },
+  "controls": {}
+}

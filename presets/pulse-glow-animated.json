@@ -1,0 +1,155 @@
+{
+  "version": 2,
+  "control": "button",
+  "start": {
+    "text": {
+      "text": "PLAY",
+      "color": "#ffffffff",
+      "size": 22,
+      "fontFamily": "Helvetica Neue",
+      "bold": true
+    },
+    "icon": {
+      "svgPath": ":/icons/lucide/play.svg",
+      "position": "before",
+      "sizePercent": 90,
+      "spacing": 8
+    },
+    "textShadow": {
+      "enabled": true,
+      "blur": 2,
+      "color": "#ff000000",
+      "opacity": 50,
+      "offsetX": 0,
+      "offsetY": 1
+    },
+    "fill": {
+      "type": "vertical",
+      "color1": "#ff5ea8ff",
+      "color2": "#ff1d4ed8",
+      "opacity": 100
+    },
+    "shape": {
+      "mode": "fit",
+      "paddingX": 26,
+      "paddingY": 12,
+      "pill": false,
+      "radius": 10
+    },
+    "gloss": {
+      "enabled": true,
+      "type": "highlight",
+      "opacity": 45,
+      "sizePercent": 50,
+      "inset": 2
+    },
+    "border": {
+      "enabled": true,
+      "size": 1,
+      "color": "#ff1e3a8a"
+    },
+    "shadow": {
+      "enabled": true,
+      "blur": 6,
+      "color": "#ff000000",
+      "opacity": 45,
+      "offsetX": 0,
+      "offsetY": 4
+    },
+    "emboss": {
+      "enabled": false
+    },
+    "pressed": {
+      "brightness": -12,
+      "offset": 3,
+      "invertEmboss": true,
+      "insetShadows": false
+    }
+  },
+  "end": {
+    "text": {
+      "text": "PLAY",
+      "color": "#ffffffff",
+      "size": 22,
+      "fontFamily": "Helvetica Neue",
+      "bold": true
+    },
+    "icon": {
+      "svgPath": ":/icons/lucide/play.svg",
+      "position": "before",
+      "sizePercent": 90,
+      "spacing": 8
+    },
+    "textShadow": {
+      "enabled": true,
+      "blur": 2,
+      "color": "#ff000000",
+      "opacity": 50,
+      "offsetX": 0,
+      "offsetY": 1
+    },
+    "fill": {
+      "type": "vertical",
+      "color1": "#ffff8a3d",
+      "color2": "#ffdc2626",
+      "opacity": 100
+    },
+    "shape": {
+      "mode": "fit",
+      "paddingX": 26,
+      "paddingY": 12,
+      "pill": false,
+      "radius": 10
+    },
+    "gloss": {
+      "enabled": true,
+      "type": "highlight",
+      "opacity": 45,
+      "sizePercent": 50,
+      "inset": 2
+    },
+    "border": {
+      "enabled": true,
+      "size": 1,
+      "color": "#ff7f1d1d"
+    },
+    "shadow": {
+      "enabled": true,
+      "blur": 6,
+      "color": "#ff000000",
+      "opacity": 45,
+      "offsetX": 0,
+      "offsetY": 4
+    },
+    "emboss": {
+      "enabled": false
+    },
+    "pressed": {
+      "brightness": -12,
+      "offset": 3,
+      "invertEmboss": true,
+      "insetShadows": false
+    },
+    "shadow2": {
+      "enabled": true,
+      "blur": 18,
+      "color": "#ffff7a00",
+      "opacity": 80,
+      "offsetX": 0,
+      "offsetY": 0
+    },
+    "transform": {
+      "rotation": 0,
+      "scale": 112,
+      "offsetX": 0,
+      "offsetY": 0,
+      "opacity": 100
+    }
+  },
+  "animation": {
+    "enabled": true,
+    "frames": 16,
+    "easing": "ping-pong",
+    "includePressed": false
+  }
+}
