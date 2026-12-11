@@ -167,4 +167,8 @@ Icons are from [Lucide](https://lucide.dev), used under the ISC licence (see
 
 ## Licence
 
-No licence has been chosen for this project yet.
+Button Designer is free software under the GNU General Public License v3.0 (see `LICENSE`).
+Copyright (C) 2026 InterState-666.
+
+The Lucide icons keep their own ISC licence (`resources/icons/lucide/LICENSE.txt`). The app is
+built with Qt, used under the GNU LGPL v3.
