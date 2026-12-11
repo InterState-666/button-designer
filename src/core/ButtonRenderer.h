@@ -34,11 +34,19 @@ public:
 
     // Renders one state. scale is the pixel ratio (1 = standard, 2 = Retina).
     // minCanvas lets a batch force every frame to the same size; the button
-    // is centered within it.
+    // is centered within it. turn (degrees) turns the body about shapeCentre(): the fill
+    // and border turn with it, while shadows, emboss and gloss are cast by the turned
+    // outline under fixed light (so they keep matching the body, as on a knob).
+    // The turned body may reach past the layout's canvas: pass a big enough minCanvas.
     static QImage render(const ButtonStyle& style, ButtonState state, qreal scale = 1.0,
-                         QSizeF minCanvas = {}, int parts = AllParts);
+                         QSizeF minCanvas = {}, int parts = AllParts, qreal turn = 0);
 
     static QPainterPath buttonShape(const QRectF& rect, const ShapeStyle& shape);
+    // The LED as drawn: scaled down (keeping its proportions) when it would not fit inside a
+    // fixed-size body, or would be wider than the body above or below it.
+    static LedStyle fittedLed(const ButtonStyle& style);
+    // The shape's own centre within rect (a triangle's centroid sits below the rect's centre).
+    static QPointF shapeCentre(const QRectF& rect, const ShapeStyle& shape);
 
     // The style's gloss and shine over rect, clipped to clip (used on My Art images too).
     static void paintLighting(QPainter& p, const ButtonStyle& style, const QRectF& rect, const QPainterPath& clip);
@@ -48,7 +56,8 @@ public:
 private:
     // The button without its TransformStyle applied.
     static Layout baseLayout(const ButtonStyle& style);
-    static QImage renderBase(const ButtonStyle& style, ButtonState state, qreal scale, int parts);
+    static QImage renderBase(const ButtonStyle& style, ButtonState state, qreal scale, int parts, qreal turn,
+                             qreal pad);
     static QTransform transformFor(const TransformStyle& t, QPointF center);
 };
 

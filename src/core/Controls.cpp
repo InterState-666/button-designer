@@ -86,9 +86,12 @@ QColor faded(QColor c, qreal percent)
 // ---------------------------------------------------------------- knob
 
 struct KnobGeometry {
+    ButtonStyle body;        // the knob body's style (see knobBodyStyle)
+    QPointF pivot;           // where the body turns, within the body's layout canvas
     QSizeF canvas;
     QSizeF bodyCanvas;
-    qreal bodyRadius = 0;
+    qreal bodyRadius = 0;    // pivot to the edge the pointer starts from
+    qreal ringRadius = 0;    // pivot to the farthest point of the body: the arc and ticks go outside it
     qreal arcRadius = 0;
     qreal tickInner = 0;
 };
@@ -111,28 +114,38 @@ KnobGeometry knobGeometry(const ButtonStyle& s, const KnobSettings& k, const Art
         const QSizeF sz = a.a.isNull() ? QSizeF(64, 64) : a.a.logical;
         g.bodyRadius = std::min(sz.width(), sz.height()) / 2.0;
         g.bodyCanvas = sz;
+        g.ringRadius = g.bodyRadius;
         outer = maxCornerDistance(a.a.isNull() ? QPointF(32, 32) : a.pivot, sz) + artEffectMargin(art, s);
     } else {
-        const ButtonRenderer::Layout l = ButtonRenderer::layout(s);
+        g.body = knobBodyStyle(s);
+        const ButtonRenderer::Layout l = ButtonRenderer::layout(g.body);
+        const QRectF br = l.buttonRect;
         g.bodyCanvas = l.canvas;
-        g.bodyRadius = std::min(l.buttonRect.width(), l.buttonRect.height()) / 2.0;
-        outer = std::max(l.canvas.width(), l.canvas.height()) / 2.0;
+        g.pivot = ButtonRenderer::shapeCentre(br, g.body.shape);
+        g.bodyRadius = g.body.shape.width / 2.0;
+        if (g.body.shape.type == ShapeType::Triangle)
+            g.bodyRadius = br.height() * 2.0 / 3.0; // centre to corner
+        // Everything is laid out round the pivot: room for the canvas as placed there, and
+        // for the corners of a turning body.
+        outer = std::max({g.pivot.x(), l.canvas.width() - g.pivot.x(), g.pivot.y(), l.canvas.height() - g.pivot.y()});
+        // A square's corners reach past its edges (a rounded corner a little less).
+        g.ringRadius = g.bodyRadius;
+        if (g.body.shape.type == ShapeType::Rectangle) {
+            const qreal rr = std::clamp<qreal>(g.body.shape.radius, 0, br.width() / 2.0);
+            g.ringRadius = (g.bodyRadius - rr) * std::sqrt(2.0) + rr;
+        }
         if (k.rotateBody) {
-            // A turning body needs room for its corners (a round one stays inside its radius).
-            const QRectF br = l.buttonRect;
-            const qreal reach = s.shape.type == ShapeType::Ellipse
-                                    ? std::max(br.width(), br.height()) / 2.0
-                                    : std::hypot(br.width(), br.height()) / 2.0;
+            const qreal reach = g.ringRadius;
             const qreal margin = std::max(l.canvas.width() - br.width(), l.canvas.height() - br.height()) / 2.0;
             outer = std::max(outer, reach + margin);
         }
     }
     if (k.arc) {
-        g.arcRadius = g.bodyRadius + k.arcGap + k.arcWidth / 2.0;
-        outer = std::max(outer, g.bodyRadius + k.arcGap + k.arcWidth + (k.arcGlow ? k.arcWidth * 1.5 : 0));
+        g.arcRadius = g.ringRadius + k.arcGap + k.arcWidth / 2.0;
+        outer = std::max(outer, g.ringRadius + k.arcGap + k.arcWidth + (k.arcGlow ? k.arcWidth * 1.5 : 0));
     }
     if (k.ticks) {
-        g.tickInner = (k.arc ? g.bodyRadius + k.arcGap + k.arcWidth : g.bodyRadius) + k.tickGap;
+        g.tickInner = (k.arc ? g.ringRadius + k.arcGap + k.arcWidth : g.ringRadius) + k.tickGap;
         outer = std::max(outer, g.tickInner + k.tickLength + k.tickWidth);
     }
     const qreal half = std::ceil(outer + 2);
@@ -151,6 +164,34 @@ QColor mixColor(const QColor& a, const QColor& b, qreal t)
                             float(a.alphaF() + (b.alphaF() - a.alphaF()) * t));
 }
 } // namespace
+
+bool isKnobShape(ShapeType type)
+{
+    return type == ShapeType::Ellipse || type == ShapeType::Rectangle || type == ShapeType::Triangle;
+}
+
+ButtonStyle knobBodyStyle(const ButtonStyle& style)
+{
+    ButtonStyle b = style;
+    ShapeStyle& sh = b.shape;
+    qreal d = sh.width;
+    if (sh.mode != SizeMode::Fixed) {
+        const QSizeF body = ButtonRenderer::layout(style).buttonRect.size();
+        d = std::max(body.width(), body.height());
+    }
+    d = std::max<qreal>(1, d);
+    if (!isKnobShape(sh.type))
+        sh.type = ShapeType::Ellipse;
+    sh.mode = SizeMode::Fixed;
+    sh.pill = false;
+    sh.width = sh.height = d;
+    if (sh.type == ShapeType::Triangle) {
+        // Equilateral, its corners on the circle of diameter d, so it turns about its centre.
+        sh.width = d * std::sqrt(3.0) / 2.0;
+        sh.height = d * 0.75;
+    }
+    return b;
+}
 
 bool KnobSettings::tickLit(int i, int n, qreal t, qreal v) const
 {
@@ -354,47 +395,52 @@ QImage renderKnob(const ButtonStyle& s, const KnobSettings& k, const ArtSettings
         return out;
     }
 
-    // Body: the ordinary button renderer, centred. When the body turns, only its fill,
-    // border and grip ridges rotate; shadows, emboss, gloss and the label stay fixed, the
-    // way light falls on a real knob.
-    const QPointF bodyAt(c.x() - g.bodyCanvas.width() / 2.0, c.y() - g.bodyCanvas.height() / 2.0);
+    // Body: the ordinary button renderer, its pivot on the knob's centre. When the body
+    // turns, its fill, border and grip ridges turn; shadows, emboss and gloss are cast by
+    // the turned outline under still light, the way light falls on a real knob.
     using BR = ButtonRenderer;
-    if (!k.rotateBody && !k.grip) {
-        p.drawImage(bodyAt, BR::render(s, ButtonState::Normal, scale));
+    const ButtonStyle& b = g.body;
+    const BR::Layout l = BR::layout(b);
+    // render() centres the layout canvas in `canvas`; shift so the pivot lands on c.
+    const QSizeF drawn = canvas.expandedTo(l.canvas);
+    const QPointF bodyOrigin((drawn.width() - l.canvas.width()) / 2.0, (drawn.height() - l.canvas.height()) / 2.0);
+    const QPointF bodyAt = c - (bodyOrigin + g.pivot);
+    const qreal turn = k.rotateBody ? av : 0.0;
+    const bool gripped = k.grip && k.gripCount > 0 && k.gripDepth > 0;
+    if (!gripped) {
+        p.drawImage(bodyAt, BR::render(b, ButtonState::Normal, scale, canvas, BR::Shadows | BR::Body | BR::Lighting, turn));
     } else {
-        p.drawImage(bodyAt, BR::render(s, ButtonState::Normal, scale, {}, BR::Shadows));
-        const QImage turning = BR::render(s, ButtonState::Normal, scale, {}, BR::Body);
-        const qreal turn = k.rotateBody ? av : 0.0;
-        const ButtonRenderer::Layout l = BR::layout(s);
-        const QPointF bodyCentre = bodyAt + l.buttonRect.center();
+        p.drawImage(bodyAt, BR::render(b, ButtonState::Normal, scale, canvas, BR::Shadows | BR::Body, turn));
         p.save();
-        p.translate(bodyCentre);
+        p.translate(c);
         p.rotate(turn);
-        p.translate(-bodyCentre);
-        p.drawImage(bodyAt, turning);
-        if (k.grip && k.gripCount > 0 && k.gripDepth > 0) {
-            const QPainterPath shape = BR::buttonShape(l.buttonRect.translated(bodyAt), s.shape);
-            p.setClipPath(shape, Qt::IntersectClip);
-            const qreal outerR = std::max(l.buttonRect.width(), l.buttonRect.height()) / 2.0 + 1;
-            const qreal innerR = g.bodyRadius - k.gripDepth;
-            QColor light(255, 255, 255, std::min(255, k.gripColor.alpha() / 2));
-            const qreal step = 360.0 / k.gripCount;
-            const qreal nudge = std::clamp<qreal>(k.gripWidth / std::max<qreal>(1, g.bodyRadius) * 57.3, 0.3, step / 3);
-            for (int i = 0; i < k.gripCount; ++i) {
-                const qreal ang = i * step;
-                p.setPen(QPen(light, k.gripWidth * 0.7, Qt::SolidLine, Qt::FlatCap));
-                p.drawLine(polar(bodyCentre, innerR, ang + nudge), polar(bodyCentre, outerR, ang + nudge));
-                p.setPen(QPen(k.gripColor, k.gripWidth, Qt::SolidLine, Qt::FlatCap));
-                p.drawLine(polar(bodyCentre, innerR, ang), polar(bodyCentre, outerR, ang));
-            }
+        p.translate(-c);
+        const QRectF br = l.buttonRect.translated(c - g.pivot);
+        p.setClipPath(BR::buttonShape(br, b.shape), Qt::IntersectClip);
+        const qreal outerR = std::max(br.width(), br.height()) + 1;
+        const qreal innerR = g.bodyRadius - k.gripDepth;
+        QColor light(255, 255, 255, std::min(255, k.gripColor.alpha() / 2));
+        const qreal step = 360.0 / k.gripCount;
+        const qreal nudge = std::clamp<qreal>(k.gripWidth / std::max<qreal>(1, g.bodyRadius) * 57.3, 0.3, step / 3);
+        for (int i = 0; i < k.gripCount; ++i) {
+            const qreal ang = i * step;
+            p.setPen(QPen(light, k.gripWidth * 0.7, Qt::SolidLine, Qt::FlatCap));
+            p.drawLine(polar(c, innerR, ang + nudge), polar(c, outerR, ang + nudge));
+            p.setPen(QPen(k.gripColor, k.gripWidth, Qt::SolidLine, Qt::FlatCap));
+            p.drawLine(polar(c, innerR, ang), polar(c, outerR, ang));
         }
         p.restore();
-        p.drawImage(bodyAt, BR::render(s, ButtonState::Normal, scale, {}, BR::Lighting));
+        p.drawImage(bodyAt, BR::render(b, ButtonState::Normal, scale, canvas, BR::Lighting, turn));
     }
 
     // Pointer, drawn pointing up and rotated to the value.
     if (k.pointer != PointerType::None) {
-        const qreal r = g.bodyRadius;
+        qreal r = g.bodyRadius;
+        if (b.shape.type == ShapeType::Triangle) {
+            // From the top corner: start where its rounding leaves the tip.
+            const qreal side = l.buttonRect.width();
+            r -= std::min(std::max<qreal>(0, b.shape.radius), side / 2.0) * 0.5;
+        }
         const qreal edge = r * (1.0 - std::clamp<qreal>(k.pointerInset, 0, 100) / 100.0);
         p.save();
         p.translate(c);
@@ -431,8 +477,7 @@ QImage renderKnob(const ButtonStyle& s, const KnobSettings& k, const ArtSettings
         p.restore();
     }
     // The label stays upright and still on top.
-    if (k.rotateBody || k.grip)
-        p.drawImage(bodyAt, ButtonRenderer::render(s, ButtonState::Normal, scale, {}, ButtonRenderer::Content));
+    p.drawImage(bodyAt, BR::render(b, ButtonState::Normal, scale, canvas, BR::Content));
     p.end();
     return out;
 }

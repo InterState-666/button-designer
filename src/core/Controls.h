@@ -164,6 +164,12 @@ struct ControlSettings {
 
 enum class ControlKind { Knob, Fader, Meter };
 
+// Knob bodies are circles, squares or equilateral triangles, sized by shape.width (the
+// diameter of the circle the body fits in). Other shapes become circles. A triangle turns
+// about its centre, with its pointer running in from one corner.
+ButtonStyle knobBodyStyle(const ButtonStyle& style);
+bool isKnobShape(ShapeType type);
+
 // Logical canvas size of a control frame (independent of the value, so frames line up).
 QSizeF controlCanvas(ControlKind kind, const ButtonStyle& style, const ControlSettings& c);
 

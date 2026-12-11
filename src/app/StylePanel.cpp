@@ -3,6 +3,7 @@
 #include "ColorButton.h"
 #include "IconPicker.h"
 #include "core/ButtonRenderer.h"
+#include "core/Controls.h"
 #include "core/SvgPath.h"
 #include <QFile>
 #include <QLineEdit>
@@ -258,9 +259,11 @@ void StylePanel::buildShape()
     g->setContentsMargins(0, 0, 0, 0);
     g->setSpacing(4);
     const qreal dpr = devicePixelRatioF();
+    std::vector<QToolButton*> quickButtons;
     for (size_t i = 0; i < quick.size(); ++i) {
         const Quick q = quick[i];
         auto* b = new QToolButton;
+        quickButtons.push_back(b);
         b->setToolTip(q.name);
         b->setIconSize(QSize(26, 26));
         b->setFixedSize(34, 34);
@@ -296,13 +299,46 @@ void StylePanel::buildShape()
         g->addWidget(b, int(i) / 6, int(i) % 6);
     }
     f->addRow(tr("Quick shapes"), grid);
+    // Knobs: only Square, Circle and Triangle.
+    auto knob = [this] { return m_type == ControlType::Knob; };
+    m_visibility.push_back([knob, quick, quickButtons, g] {
+        int shown = 0;
+        for (size_t i = 0; i < quick.size(); ++i) {
+            const bool ok = !knob() || (isKnobShape(quick[i].type) && !quick[i].pill &&
+                                        (quick[i].equalSides || quick[i].type == ShapeType::Triangle));
+            quickButtons[i]->setVisible(ok);
+            if (ok) { // repack so the shown buttons sit together
+                g->removeWidget(quickButtons[i]);
+                g->addWidget(quickButtons[i], shown / 6, shown % 6);
+                ++shown;
+            }
+        }
+    });
 
-    addChoice<ShapeType>(f, tr("Shape"), &m_style.shape.type,
+    QWidget* shapeChoice = addChoice<ShapeType>(f, tr("Shape"), &m_style.shape.type,
                          {{tr("Rectangle"), ShapeType::Rectangle}, {tr("Ellipse / circle"), ShapeType::Ellipse},
                           {tr("Triangle"), ShapeType::Triangle},   {tr("Diamond"), ShapeType::Diamond},
                           {tr("Pentagon"), ShapeType::Pentagon},   {tr("Hexagon"), ShapeType::Hexagon},
                           {tr("Octagon"), ShapeType::Octagon},     {tr("Star"), ShapeType::Star},
                           {tr("Custom (SVG path)"), ShapeType::Custom}});
+    // Knobs list only their three shapes (the list is rebuilt: hidden rows still show in macOS popups).
+    if (auto* combo = qobject_cast<QComboBox*>(shapeChoice)) {
+        std::vector<std::pair<QString, int>> all;
+        for (int i = 0; i < combo->count(); ++i)
+            all.emplace_back(combo->itemText(i), combo->itemData(i).toInt());
+        m_visibility.push_back([this, knob, combo, all] {
+            const bool k = knob();
+            if (combo->property("bdKnobList").toBool() == k && combo->count() > 0)
+                return;
+            QSignalBlocker block(combo);
+            combo->clear();
+            for (const auto& [text, v] : all)
+                if (!k || isKnobShape(ShapeType(v)))
+                    combo->addItem(text, v);
+            combo->setProperty("bdKnobList", k);
+            combo->setCurrentIndex(combo->findData(int(m_style.shape.type)));
+        });
+    }
 
     // Custom shape: SVG path data, typed, or loaded from an .svg file.
     auto* pathRow = new QWidget;
@@ -352,7 +388,7 @@ void StylePanel::buildShape()
     f->addRow(QString(), pathStatus);
     showRowIf(f, pathRow, [this] { return m_style.shape.type == ShapeType::Custom; });
     showRowIf(f, pathStatus, [this] { return m_style.shape.type == ShapeType::Custom; });
-    addChoice<SizeMode>(f, tr("Size"), &m_style.shape.mode,
+    QWidget* modeRow = addChoice<SizeMode>(f, tr("Size"), &m_style.shape.mode,
                         {{tr("Fit to text"), SizeMode::FitText}, {tr("Fixed size"), SizeMode::Fixed}});
     QWidget* w = addNumber(f, tr("Width"), &m_style.shape.width, 1, 4000, tr(" px"));
     QWidget* h = addNumber(f, tr("Height"), &m_style.shape.height, 1, 4000, tr(" px"));
@@ -361,13 +397,19 @@ void StylePanel::buildShape()
     QWidget* pill = addCheck(f, tr("Pill shape"), &m_style.shape.pill);
     QWidget* r = addNumber(f, tr("Corner rounding"), &m_style.shape.radius, 0, 1000, tr(" px"));
 
-    auto fixed = [this] { return m_style.shape.mode == SizeMode::Fixed; };
+    // A knob has one size: the diameter of the circle its body fits in.
+    auto fixed = [this, knob] { return knob() || m_style.shape.mode == SizeMode::Fixed; };
     auto rect = [this] { return m_style.shape.type == ShapeType::Rectangle; };
+    showRowIf(f, modeRow, [knob] { return !knob(); });
     showRowIf(f, w, fixed);
-    showRowIf(f, h, fixed);
+    showRowIf(f, h, [fixed, knob] { return fixed() && !knob(); });
     showRowIf(f, px, [fixed] { return !fixed(); });
     showRowIf(f, py, [fixed] { return !fixed(); });
-    showRowIf(f, pill, rect);
+    showRowIf(f, pill, [rect, knob] { return rect() && !knob(); });
+    m_visibility.push_back([f, w, knob] {
+        if (auto* label = qobject_cast<QLabel*>(f->labelForField(w)))
+            label->setText(knob() ? tr("Diameter") : tr("Width"));
+    });
     showRowIf(f, r, [this, rect] {
         return m_style.shape.type != ShapeType::Ellipse && m_style.shape.type != ShapeType::Custom &&
                !(rect() && m_style.shape.pill);
@@ -449,18 +491,48 @@ void StylePanel::buildLed()
                             {tr("Above the button"), LedPosition::Above},
                             {tr("Below the button"), LedPosition::Below}});
     addChoice<LedShape>(f, tr("Shape"), &l.shape,
-                        {{tr("Circle"), LedShape::Circle}, {tr("Square"), LedShape::Square},
-                         {tr("Bar"), LedShape::Bar}, {tr("Diamond"), LedShape::Diamond}});
+                        {{tr("Circle"), LedShape::Circle},     {tr("Square"), LedShape::Square},
+                         {tr("Bar"), LedShape::Bar},           {tr("Diamond"), LedShape::Diamond},
+                         {tr("Triangle"), LedShape::Triangle}, {tr("Pentagon"), LedShape::Pentagon},
+                         {tr("Hexagon"), LedShape::Hexagon},   {tr("Octagon"), LedShape::Octagon},
+                         {tr("Star"), LedShape::Star}});
     addNumber(f, tr("Width"), &l.width, 2, 200, tr(" px"), 1);
     addNumber(f, tr("Height"), &l.height, 2, 200, tr(" px"), 1);
+    // Too big for the button: say so, as it is drawn smaller.
+    auto* fitNote = new QLabel;
+    fitNote->setWordWrap(true);
+    fitNote->setStyleSheet(QStringLiteral("color: #c2410c"));
+    f->addRow(QString(), fitNote);
+    showRowIf(f, fitNote, [this] {
+        const LedStyle fitted = ButtonRenderer::fittedLed(m_style);
+        return m_style.led.enabled && fitted.width < m_style.led.width - 0.01;
+    });
+    m_visibility.push_back([this, fitNote] {
+        const LedStyle fitted = ButtonRenderer::fittedLed(m_style);
+        fitNote->setText(tr("Too big for the button: drawn at %1 × %2 px.")
+                             .arg(fitted.width, 0, 'f', 1).arg(fitted.height, 0, 'f', 1));
+    });
     QWidget* rad = addNumber(f, tr("Corner rounding"), &l.radius, 0, 100, tr(" px"), 1);
-    showRowIf(f, rad, [&l] { return l.shape == LedShape::Square || l.shape == LedShape::Bar; });
+    showRowIf(f, rad, [&l] {
+        const bool notchRounded = l.notch && l.notchShape != LedNotchShape::SameAsLed &&
+                                  l.notchShape != LedNotchShape::Circle && l.notchShape != LedNotchShape::Diamond;
+        return (l.shape != LedShape::Circle && l.shape != LedShape::Diamond) || notchRounded;
+    });
     addNumber(f, tr("Spacing"), &l.spacing, 0, 100, tr(" px"), 1);
     addColor(f, tr("On colour"), &l.onColor);
     addColor(f, tr("Off colour"), &l.offColor);
     addCheck(f, tr("Notch (recessed hole)"), &l.notch);
     QWidget* ns = addNumber(f, tr("Notch size"), &l.notchSize, 0, 20, tr(" px"), 1);
     showRowIf(f, ns, [&l] { return l.notch; });
+    QWidget* nsh = addChoice<LedNotchShape>(
+        f, tr("Notch shape"), &l.notchShape,
+        {{tr("Same as the LED"), LedNotchShape::SameAsLed}, {tr("Circle"), LedNotchShape::Circle},
+         {tr("Square"), LedNotchShape::Square},             {tr("Bar"), LedNotchShape::Bar},
+         {tr("Diamond"), LedNotchShape::Diamond},           {tr("Triangle"), LedNotchShape::Triangle},
+         {tr("Pentagon"), LedNotchShape::Pentagon},         {tr("Hexagon"), LedNotchShape::Hexagon},
+         {tr("Octagon"), LedNotchShape::Octagon},           {tr("Star"), LedNotchShape::Star}});
+    nsh->setToolTip(tr("A notch shaped unlike the LED is made big enough to hold all of it."));
+    showRowIf(f, nsh, [&l] { return l.notch; });
     addCheck(f, tr("Glow when lit"), &l.glow);
     QWidget* gi = addNumber(f, tr("Glow intensity"), &l.glowIntensity, 0, 100, tr(" %"));
     QWidget* gs = addNumber(f, tr("Glow size"), &l.glowSize, 0, 60, tr(" px"), 1);

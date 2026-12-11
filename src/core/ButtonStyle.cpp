@@ -75,6 +75,16 @@ constexpr EnumName<ShineType> kShineTypes[] = {
 constexpr EnumName<LedShape> kLedShapes[] = {
     {LedShape::Circle, "circle"}, {LedShape::Square, "square"},
     {LedShape::Bar, "bar"},       {LedShape::Diamond, "diamond"},
+    {LedShape::Triangle, "triangle"}, {LedShape::Pentagon, "pentagon"},
+    {LedShape::Hexagon, "hexagon"},   {LedShape::Octagon, "octagon"},
+    {LedShape::Star, "star"},
+};
+constexpr EnumName<LedNotchShape> kLedNotchShapes[] = {
+    {LedNotchShape::SameAsLed, "same"}, {LedNotchShape::Circle, "circle"},
+    {LedNotchShape::Square, "square"},  {LedNotchShape::Bar, "bar"},
+    {LedNotchShape::Diamond, "diamond"}, {LedNotchShape::Triangle, "triangle"},
+    {LedNotchShape::Pentagon, "pentagon"}, {LedNotchShape::Hexagon, "hexagon"},
+    {LedNotchShape::Octagon, "octagon"}, {LedNotchShape::Star, "star"},
 };
 constexpr EnumName<LedPosition> kLedPositions[] = {
     {LedPosition::InsideLeft, "inside-left"}, {LedPosition::InsideRight, "inside-right"},
@@ -217,6 +227,7 @@ QJsonObject ButtonStyle::toJson() const
                            {"offColor", colorStr(led.offColor)},
                            {"notch", led.notch},
                            {"notchSize", led.notchSize},
+                           {"notchShape", enumStr(kLedNotchShapes, led.notchShape)},
                            {"glow", led.glow},
                            {"glowIntensity", led.glowIntensity},
                            {"glowSize", led.glowSize},
@@ -342,6 +353,7 @@ ButtonStyle ButtonStyle::fromJson(const QJsonObject& o)
     s.led.offColor = readColor(l, "offColor", d.led.offColor);
     s.led.notch = readBool(l, "notch", d.led.notch);
     s.led.notchSize = readNum(l, "notchSize", d.led.notchSize);
+    s.led.notchShape = readEnum(l, "notchShape", kLedNotchShapes, d.led.notchShape);
     s.led.glow = readBool(l, "glow", d.led.glow);
     s.led.glowIntensity = readNum(l, "glowIntensity", d.led.glowIntensity);
     s.led.glowSize = readNum(l, "glowSize", d.led.glowSize);

@@ -341,10 +341,10 @@ void ArtPanel::convertToShape()
     img.setDevicePixelRatio(1.0);
 
     // Ask what the traced shape becomes in the designer, with the outline options and a preview.
+    // (Not a knob: knob bodies are only circles, squares or triangles.)
     const std::pair<QString, ControlType> kinds[] = {
         {tr("Button"), ControlType::Button},
         {tr("Toggle (Off / On)"), ControlType::Toggle},
-        {tr("Knob body (turns with the value)"), ControlType::Knob},
         {tr("Fader cap (vertical)"), ControlType::Fader},
         {tr("Slider cap (horizontal)"), ControlType::Slider},
         {tr("Meter housing"), ControlType::Meter},

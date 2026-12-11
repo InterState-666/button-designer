@@ -441,6 +441,7 @@ ButtonStyle interpolate(const ButtonStyle& a, const ButtonStyle& b, qreal t)
         l.offColor = lerp(la.offColor, lb.offColor, t);
         l.notch = pick(la.notch, lb.notch, t);
         l.notchSize = lerp(la.notchSize, lb.notchSize, t);
+        l.notchShape = pick(la.notchShape, lb.notchShape, t);
         l.glow = la.glow || lb.glow;
         l.glowIntensity = lerp(la.glow ? la.glowIntensity : 0, lb.glow ? lb.glowIntensity : 0, t);
         l.glowSize = lerp(la.glowSize, lb.glowSize, t);

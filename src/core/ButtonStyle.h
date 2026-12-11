@@ -153,7 +153,9 @@ struct TransformStyle {
 
 // An LED lamp set into the button (or above / below it). It lights when the button is
 // pressed, when a toggle is On, or at "level" for a steady glow (blended in animations).
-enum class LedShape { Circle, Square, Bar, Diamond };
+enum class LedShape { Circle, Square, Bar, Diamond, Triangle, Pentagon, Hexagon, Octagon, Star };
+// The notch's own outline: the LED's shape, or any LED shape (sized to hold the lamp).
+enum class LedNotchShape { SameAsLed, Circle, Square, Bar, Diamond, Triangle, Pentagon, Hexagon, Octagon, Star };
 enum class LedPosition { InsideLeft, InsideRight, Above, Below };
 
 struct LedStyle {
@@ -163,11 +165,12 @@ struct LedStyle {
     qreal width = 10;                           // pixels
     qreal height = 10;
     qreal spacing = 8;                          // to the label, or to the button edge outside
-    qreal radius = 2;                           // corner rounding, Square and Bar
+    qreal radius = 2;                           // corner rounding (all shapes but Circle)
     QColor onColor = QColor("#4ade80");
     QColor offColor = QColor("#1c2b22");
     bool notch = true;                          // recessed hole around the lamp
     qreal notchSize = 2;                        // pixels of bezel around the lamp
+    LedNotchShape notchShape = LedNotchShape::SameAsLed;
     bool glow = true;
     qreal glowIntensity = 70;                   // 0..100
     qreal glowSize = 8;                         // pixels

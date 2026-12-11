@@ -1,4 +1,5 @@
 // Checks the non-AI core: SVG path parsing and style/design JSON round trips.
+#include "core/ButtonRenderer.h"
 #include "core/Design.h"
 #include "core/Selection.h"
 #include "core/Trace.h"
@@ -50,6 +51,29 @@ int main(int argc, char** argv)
     CHECK(r.controls.knob.gripCount == 12 && !r.controls.knob.rotateBody);
     CHECK(r.controls.art.gloss && r.controls.art.glossType == 1);
     CHECK(r.animation.frames == 128);
+
+    {   // LED notch shapes survive a round trip; an LED too big for its button is drawn smaller.
+        Design n;
+        n.start.led.enabled = true;
+        n.start.led.shape = LedShape::Star;
+        n.start.led.notchShape = LedNotchShape::Circle;
+        const Design rn = Design::fromJson(n.toJson());
+        CHECK(rn.start.led.shape == LedShape::Star && rn.start.led.notchShape == LedNotchShape::Circle);
+
+        ButtonStyle st;
+        st.shape.mode = SizeMode::Fixed;
+        st.shape.width = 120;
+        st.shape.height = 40;
+        st.led.enabled = true;
+        st.led.width = st.led.height = 80;
+        const LedStyle f = ButtonRenderer::fittedLed(st);
+        CHECK(f.height + 2 * f.notchSize <= 40 && f.width == f.height);
+        st.led.width = st.led.height = 10;
+        CHECK(ButtonRenderer::fittedLed(st).width == 10);
+        st.led.position = LedPosition::Above;
+        st.led.width = 500;
+        CHECK(ButtonRenderer::fittedLed(st).width <= 120);
+    }
 
     // A toggle's LED is off at Off and lit at On; frames render without crashing.
     const QVector<Frame> frames = buildFrames(r);

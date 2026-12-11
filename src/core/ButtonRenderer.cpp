@@ -387,8 +387,21 @@ QColor tone(QColor c, qreal percent)
     return c;
 }
 
+// The outline pulled in by `inset` pixels all round.
+QPainterPath insetPath(const QPainterPath& shape, qreal inset)
+{
+    if (inset <= 0)
+        return shape;
+    QPainterPathStroker st;
+    st.setWidth(2 * inset);
+    st.setJoinStyle(Qt::RoundJoin);
+    return shape.subtracted(st.createStroke(shape));
+}
+
+// followShape: br is the bounds of a turned body (a knob), so the gloss is cut from the
+// outline itself, inset along its edges, rather than from a rectangle that would not match it.
 void drawGloss(QPainter& p, const GlossStyle& g, const QRectF& br, qreal radius,
-               const QPainterPath& shape)
+               const QPainterPath& shape, bool followShape = false)
 {
     const qreal height = br.height() * std::clamp<qreal>(g.sizePercent, 0, 100) / 100.0;
     if (height <= 0)
@@ -403,7 +416,12 @@ void drawGloss(QPainter& p, const GlossStyle& g, const QRectF& br, qreal radius,
     case GlossType::Band: {
         QPainterPath area;
         QRectF rect;
-        if (g.type == GlossType::Highlight) {
+        if (g.type == GlossType::Highlight && followShape) {
+            rect = QRectF(br.left(), br.top(), br.width(), height);
+            QPainterPath band;
+            band.addRect(rect);
+            area = insetPath(shape, g.inset).intersected(band);
+        } else if (g.type == GlossType::Highlight) {
             rect = QRectF(br.left() + g.inset, br.top() + g.inset, br.width() - 2 * g.inset, height - g.inset);
             if (rect.width() <= 0 || rect.height() <= 0)
                 break;
@@ -415,7 +433,8 @@ void drawGloss(QPainter& p, const GlossStyle& g, const QRectF& br, qreal radius,
         }
         QLinearGradient grad(rect.topLeft(), rect.bottomLeft());
         grad.setColorAt(0, tone(g.color, g.opacity));
-        grad.setColorAt(1, tone(g.color, g.opacity / 5.0));
+        // On a turned body the light fades out completely, leaving no line across it.
+        grad.setColorAt(1, tone(g.color, followShape ? 0.0 : g.opacity / 5.0));
         p.fillPath(area, grad);
         break;
     }
@@ -431,7 +450,10 @@ void drawGloss(QPainter& p, const GlossStyle& g, const QRectF& br, qreal radius,
         area.quadTo(br.center().x(), top + height + bulge, br.left() - spread, top + height - bulge);
         area.closeSubpath();
         QPainterPath inner;
-        inner.addRect(br.adjusted(g.inset, g.inset, -g.inset, 0));
+        if (followShape)
+            inner = insetPath(shape, g.inset);
+        else
+            inner.addRect(br.adjusted(g.inset, g.inset, -g.inset, 0));
         QLinearGradient grad(QPointF(0, top), QPointF(0, top + height + bulge / 2));
         grad.setColorAt(0, tone(g.color, g.opacity));
         grad.setColorAt(1, tone(g.color, g.opacity * 0.25));
@@ -516,27 +538,78 @@ void drawShine(QPainter& p, const ShineStyle& s, const QRectF& br, const QPainte
 }
 
 
-QPainterPath ledPath(const QRectF& r, const LedStyle& led)
+QPainterPath ledShapePath(const QRectF& r, LedShape shape, qreal radius)
 {
     QPainterPath path;
-    switch (led.shape) {
-    case LedShape::Circle: path.addEllipse(r); break;
+    const qreal rad = std::clamp<qreal>(radius, 0, std::min(r.width(), r.height()) / 2.0);
+    ShapeType poly = ShapeType::Triangle;
+    switch (shape) {
+    case LedShape::Circle: path.addEllipse(r); return path;
     case LedShape::Square:
-    case LedShape::Bar: {
-        const qreal rad = std::clamp<qreal>(led.radius, 0, std::min(r.width(), r.height()) / 2.0);
-        path.addRoundedRect(r, rad, rad);
-        break;
-    }
+    case LedShape::Bar: path.addRoundedRect(r, rad, rad); return path;
     case LedShape::Diamond: {
-        QPolygonF poly;
-        poly << QPointF(r.center().x(), r.top()) << QPointF(r.right(), r.center().y())
-             << QPointF(r.center().x(), r.bottom()) << QPointF(r.left(), r.center().y());
-        path.addPolygon(poly);
+        QPolygonF d;
+        d << QPointF(r.center().x(), r.top()) << QPointF(r.right(), r.center().y())
+          << QPointF(r.center().x(), r.bottom()) << QPointF(r.left(), r.center().y());
+        path.addPolygon(d);
         path.closeSubpath();
-        break;
+        return path;
     }
+    case LedShape::Triangle: poly = ShapeType::Triangle; break;
+    case LedShape::Pentagon: poly = ShapeType::Pentagon; break;
+    case LedShape::Hexagon: poly = ShapeType::Hexagon; break;
+    case LedShape::Octagon: poly = ShapeType::Octagon; break;
+    case LedShape::Star: poly = ShapeType::Star; break;
     }
-    return path;
+    return roundedPolygon(fitToRect(unitPolygon(poly), r), rad);
+}
+
+QPainterPath ledPath(const QRectF& r, const LedStyle& led) { return ledShapePath(r, led.shape, led.radius); }
+
+LedShape notchShapeOf(const LedStyle& led)
+{
+    return led.notchShape == LedNotchShape::SameAsLed ? led.shape : LedShape(int(led.notchShape) - 1);
+}
+
+// The notch's outline rect round a lamp: the bezel all round, and for a notch shaped
+// unlike the lamp, first grown (about the lamp's centre) until it holds the whole lamp.
+QRectF ledHoleRect(const QRectF& lamp, const LedStyle& led)
+{
+    const qreal bezel = led.notch ? std::max<qreal>(0, led.notchSize) : 0;
+    if (bezel <= 0)
+        return lamp;
+    QRectF hole = lamp;
+    const LedShape ns = notchShapeOf(led);
+    if (ns != led.shape) {
+        // Points just inside the lamp's outline; grow the notch until it contains them all.
+        const QPolygonF pts = ledPath(lamp, led).toFillPolygon();
+        auto holds = [&](qreal k) {
+            QRectF r(0, 0, lamp.width() * k, lamp.height() * k);
+            r.moveCenter(lamp.center());
+            const QPainterPath n = ledShapePath(r, ns, led.radius);
+            for (const QPointF& p : pts)
+                if (!n.contains(lamp.center() + (p - lamp.center()) * 0.98))
+                    return false;
+            return true;
+        };
+        qreal lo = 1, hi = 4;
+        if (!holds(lo)) {
+            for (int i = 0; i < 14; ++i) {
+                const qreal mid = (lo + hi) / 2;
+                (holds(mid) ? hi : lo) = mid;
+            }
+            hole.setSize(lamp.size() * hi);
+            hole.moveCenter(lamp.center());
+        }
+    }
+    return hole.adjusted(-bezel, -bezel, bezel, bezel);
+}
+
+// Lamp plus notch: the room an LED takes.
+QSizeF ledSlot(const LedStyle& led)
+{
+    const QSizeF lamp(std::max<qreal>(1, led.width), std::max<qreal>(1, led.height));
+    return ledHoleRect(QRectF(QPointF(0, 0), lamp), led).size();
 }
 
 QColor mixColor(const QColor& a, const QColor& b, qreal t)
@@ -556,14 +629,12 @@ void drawLed(QPainter& p, const QImage& like, const QRectF& lamp, const LedStyle
     p.setPen(Qt::NoPen);
     if (bezel > 0) {
         // The notch: darker at the top (in shadow), catching light at the bottom edge.
-        const QRectF hole = lamp.adjusted(-bezel, -bezel, bezel, bezel);
-        LedStyle holeStyle = led;
-        holeStyle.radius = led.radius + bezel;
+        const QRectF hole = ledHoleRect(lamp, led);
         QLinearGradient g(hole.topLeft(), hole.bottomLeft());
         g.setColorAt(0, QColor(0, 0, 0, 170));
         g.setColorAt(0.6, QColor(0, 0, 0, 110));
         g.setColorAt(1, QColor(255, 255, 255, 70));
-        p.fillPath(ledPath(hole, holeStyle), g);
+        p.fillPath(ledShapePath(hole, notchShapeOf(led), led.radius + bezel), g);
     }
 
     const QPainterPath lens = ledPath(lamp, led);
@@ -624,6 +695,39 @@ void ButtonRenderer::paintLighting(QPainter& p, const ButtonStyle& s, const QRec
 
 qreal ButtonRenderer::shadowReach(const ShadowStyle& s) { return shadowExtent(s); }
 
+LedStyle ButtonRenderer::fittedLed(const ButtonStyle& s)
+{
+    LedStyle led = s.led;
+    if (!led.enabled)
+        return led;
+    QSizeF room;
+    if (led.inside()) {
+        // Inside: within the part of the body a label can use, clear of the border.
+        if (s.shape.mode != SizeMode::Fixed)
+            return led; // the body grows round the LED
+        const QSizeF k = fitFactor(s.shape.type);
+        const qreal edge = 2 * ((s.border.enabled ? s.border.size : 0) + 1);
+        room = QSizeF(s.shape.width / k.width() - edge, s.shape.height / k.height() - edge);
+    } else {
+        // Above or below: no wider than the body.
+        ButtonStyle bare = s;
+        bare.led.enabled = false;
+        room = QSizeF(baseLayout(bare).buttonRect.width(), 1e9);
+    }
+    const QSizeF slot = ledSlot(led);
+    const qreal k = std::min({1.0, std::max<qreal>(1, room.width()) / slot.width(),
+                              std::max<qreal>(1, room.height()) / slot.height()});
+    if (k < 1) {
+        led.width = std::max<qreal>(1, led.width * k);
+        led.height = std::max<qreal>(1, led.height * k);
+        led.notchSize *= k;
+        led.radius *= k;
+    }
+    return led;
+}
+
+QPointF ButtonRenderer::shapeCentre(const QRectF& rect, const ShapeStyle& shape) { return contentCenter(rect, shape); }
+
 QPainterPath ButtonRenderer::buttonShape(const QRectF& rect, const ShapeStyle& shape)
 {
     switch (shape.type) {
@@ -660,12 +764,11 @@ ButtonRenderer::Layout ButtonRenderer::baseLayout(const ButtonStyle& s)
     if (icon > 0)
         contentW += icon + (text.size.width() > 0 ? s.icon.spacing : 0);
     qreal contentH = std::max(text.size.height(), icon);
-    const LedStyle& led = s.led;
-    const qreal ledW = std::max<qreal>(1, led.width), ledH = std::max<qreal>(1, led.height);
-    const qreal bezel = led.notch ? std::max<qreal>(0, led.notchSize) : 0;
+    const LedStyle led = fittedLed(s);
+    const QSizeF slot = ledSlot(led);
     if (led.enabled && led.inside()) {
-        contentW += ledW + 2 * bezel + (contentW > 0 ? led.spacing : 0);
-        contentH = std::max(contentH, ledH + 2 * bezel);
+        contentW += slot.width() + (contentW > 0 ? led.spacing : 0);
+        contentH = std::max(contentH, slot.height());
     }
 
     QSizeF body;
@@ -691,7 +794,7 @@ ButtonRenderer::Layout ButtonRenderer::baseLayout(const ButtonStyle& s)
     // An LED above or below sits outside the body, on its own strip.
     qreal top = 0, bottom = 0;
     if (led.enabled && !led.inside()) {
-        const qreal strip = std::ceil(ledH + 2 * bezel + std::max<qreal>(0, led.spacing));
+        const qreal strip = std::ceil(slot.height() + std::max<qreal>(0, led.spacing));
         (led.position == LedPosition::Above ? top : bottom) = strip;
     }
 
@@ -730,7 +833,8 @@ ButtonRenderer::Layout ButtonRenderer::layout(const ButtonStyle& s)
     return l;
 }
 
-QImage ButtonRenderer::render(const ButtonStyle& s, ButtonState state, qreal scale, QSizeF minCanvas, int parts)
+QImage ButtonRenderer::render(const ButtonStyle& s, ButtonState state, qreal scale, QSizeF minCanvas, int parts,
+                             qreal turn)
 {
     const Layout base = baseLayout(s);
     const Layout full = layout(s);
@@ -741,7 +845,18 @@ QImage ButtonRenderer::render(const ButtonStyle& s, ButtonState state, qreal sca
     out.setDevicePixelRatio(scale);
     out.fill(Qt::transparent);
 
-    const QImage img = renderBase(s, state, scale, parts);
+    // A turned body needs room round it for its corners.
+    qreal pad = 0;
+    if (std::abs(turn) > 1e-9) {
+        const QRectF r = base.buttonRect;
+        const QPointF piv = contentCenter(r, s.shape);
+        qreal reach = 0;
+        for (QPointF c : {r.topLeft(), r.topRight(), r.bottomLeft(), r.bottomRight()})
+            reach = std::max(reach, std::hypot(c.x() - piv.x(), c.y() - piv.y()));
+        pad = std::ceil(std::max<qreal>(0, reach - std::min({piv.x() - r.left(), r.right() - piv.x(),
+                                                             piv.y() - r.top(), r.bottom() - piv.y()})));
+    }
+    const QImage img = renderBase(s, state, scale, parts, turn, pad);
     // Where the untransformed button's centre lands in the output.
     const QPointF centre = full.buttonRect.center() +
                            QPointF((canvas.width() - full.canvas.width()) / 2.0,
@@ -754,16 +869,17 @@ QImage ButtonRenderer::render(const ButtonStyle& s, ButtonState state, qreal sca
     p.translate(centre - baseCentre);
     if (!s.transform.isIdentity())
         p.setTransform(transformFor(s.transform, baseCentre), true);
-    p.drawImage(QPointF(0, 0), img);
+    p.drawImage(QPointF(-pad, -pad), img);
     p.end();
     return out;
 }
 
-QImage ButtonRenderer::renderBase(const ButtonStyle& s, ButtonState state, qreal scale, int parts)
+QImage ButtonRenderer::renderBase(const ButtonStyle& s, ButtonState state, qreal scale, int parts, qreal turn,
+                                  qreal pad)
 {
     const Layout l = baseLayout(s);
-    const QSizeF canvas = l.canvas;
-    const QPointF centering(0, 0);
+    const QSizeF canvas = l.canvas + QSizeF(2 * pad, 2 * pad);
+    const QPointF centering(pad, pad);
 
     QImage out(QSize(int(std::ceil(canvas.width() * scale)), int(std::ceil(canvas.height() * scale))),
                QImage::Format_ARGB32_Premultiplied);
@@ -774,7 +890,21 @@ QImage ButtonRenderer::renderBase(const ButtonStyle& s, ButtonState state, qreal
     const QPointF pressShift(0, pressed ? s.pressed.offset : 0);
     const QRectF br = l.buttonRect.translated(centering + pressShift);
     const qreal radius = effectiveRadius(br, s.shape);
-    const QPainterPath shape = buttonShape(br, s.shape);
+    // The body's own outline (fill and border, drawn turned) and the turned outline that
+    // casts the shadows and takes the emboss and gloss.
+    const QPainterPath bodyShape = buttonShape(br, s.shape);
+    QTransform turnT;
+    if (std::abs(turn) > 1e-9) {
+        const QPointF piv = contentCenter(br, s.shape);
+        turnT.translate(piv.x(), piv.y());
+        turnT.rotate(turn);
+        turnT.translate(-piv.x(), -piv.y());
+    }
+    const QPainterPath shape = turnT.map(bodyShape);
+    // A turned body takes its gloss and shine from where its outline is now, under still light.
+    // (A circle looks the same at every angle, so its gloss stays as it always was.)
+    const bool turned = !turnT.isIdentity() &&
+                        !(s.shape.type == ShapeType::Ellipse && std::abs(br.width() - br.height()) < 0.01);
     const bool insetShadows = pressed && s.pressed.insetShadows;
 
     QPainter p(&out);
@@ -797,12 +927,15 @@ QImage ButtonRenderer::renderBase(const ButtonStyle& s, ButtonState state, qreal
         if (parts & Body) {
             // An image fill replaces the colour; color1 is only used if the image is missing.
             const bool image = s.fill.type == FillType::Image && QFileInfo::exists(s.fill.imagePath);
+            bp.save();
+            bp.setTransform(turnT, true); // the fill turns with the body
             bp.setOpacity(std::clamp<qreal>(s.fill.opacity, 0, 100) / 100.0);
             if (!image)
-                bp.fillPath(shape, fillBrush(s.fill, br));
+                bp.fillPath(bodyShape, fillBrush(s.fill, br));
             bp.setOpacity(1.0);
             if (image)
-                drawImageFill(bp, s.fill, br, shape);
+                drawImageFill(bp, s.fill, br, bodyShape);
+            bp.restore();
         }
 
         if (insetShadows && (parts & Body)) {
@@ -823,9 +956,9 @@ QImage ButtonRenderer::renderBase(const ButtonStyle& s, ButtonState state, qreal
         }
 
         if (s.gloss.enabled && (parts & Lighting))
-            drawGloss(bp, s.gloss, br, radius, shape);
+            drawGloss(bp, s.gloss, turned ? shape.boundingRect() : br, radius, shape, turned);
         if (s.shine.enabled && (parts & Lighting))
-            drawShine(bp, s.shine, br, shape);
+            drawShine(bp, s.shine, turned ? shape.boundingRect() : br, shape);
 
         if (s.border.enabled && s.border.size > 0 && (parts & Body)) {
             // Stroke twice as wide and clip to the shape: the border sits inside.
@@ -854,10 +987,11 @@ QImage ButtonRenderer::renderBase(const ButtonStyle& s, ButtonState state, qreal
                    center.y() - l.content.height() / 2.0);
 
     if (s.led.enabled) {
-        const LedStyle& led = s.led;
-        const qreal bezel = led.notch ? std::max<qreal>(0, led.notchSize) : 0;
+        const LedStyle led = fittedLed(s);
         const QSizeF lamp(std::max<qreal>(1, led.width), std::max<qreal>(1, led.height));
-        const qreal slotW = lamp.width() + 2 * bezel;
+        const QSizeF slot = ledSlot(led);
+        const qreal slotW = slot.width();
+        const qreal padX = (slot.width() - lamp.width()) / 2.0, padY = (slot.height() - lamp.height()) / 2.0;
         const bool otherContent = iconSize > 0 || !text.path.isEmpty();
         QRectF ledRect;
         if (led.inside()) {
@@ -866,13 +1000,20 @@ QImage ButtonRenderer::renderBase(const ButtonStyle& s, ButtonState state, qreal
                 x = origin.x() + l.content.width() - slotW;
             else if (otherContent)
                 origin.rx() += slotW + led.spacing;
-            ledRect = QRectF(QPointF(x + bezel, center.y() - lamp.height() / 2.0), lamp);
+            // Kept inside the body even when the label is too wide for it.
+            const QSizeF k = fitFactor(s.shape.type);
+            const qreal edge = (s.border.enabled ? s.border.size : 0) + 1;
+            const qreal roomW = br.width() / k.width() - 2 * edge;
+            const qreal lo = center.x() - roomW / 2.0, hi = center.x() + roomW / 2.0 - slotW;
+            if (hi >= lo)
+                x = std::clamp(x, lo, hi);
+            ledRect = QRectF(QPointF(x + padX, center.y() - lamp.height() / 2.0), lamp);
         } else {
             // Outside: fixed on the panel, so it does not move when the button is pressed.
             const QRectF rest = l.buttonRect.translated(centering);
             const qreal y = led.position == LedPosition::Above
-                                ? rest.top() - std::max<qreal>(0, led.spacing) - bezel - lamp.height()
-                                : rest.bottom() + std::max<qreal>(0, led.spacing) + bezel;
+                                ? rest.top() - std::max<qreal>(0, led.spacing) - padY - lamp.height()
+                                : rest.bottom() + std::max<qreal>(0, led.spacing) + padY;
             ledRect = QRectF(QPointF(rest.center().x() - lamp.width() / 2.0, y), lamp);
         }
         qreal lit = std::clamp<qreal>(led.level, 0, 100) / 100.0;
