@@ -9,12 +9,28 @@ class QGridLayout;
 class QWidget;
 class ColorButton;
 
-// Knob > Ticks > Individual Tick Colours…: a colour for every tick, with quick fills.
+// A colour for every tick (knob ticks, slider ticks, slider cap steps), with quick fills.
 // Changes apply live through colorsChanged().
 class TickColorsDialog : public QDialog {
     Q_OBJECT
 public:
-    TickColorsDialog(const bd::KnobSettings& knob, QWidget* parent = nullptr);
+    struct Spec {
+        QString title;
+        int count = 1;
+        QColor color;                     // the main colour: missing entries and "Reset"
+        QVector<QColor> colors;
+        bool withOff = true;              // a second column of off colours
+        QColor offColor;
+        QVector<QColor> offColors;
+        QString whereHeader;              // optional column, e.g. "Angle"
+        std::function<QString(int)> where;
+        QString valueHeader = QObject::tr("Value");
+        QString litHeader = QObject::tr("Lit");
+        bool wraps = false;               // a full-circle knob: the last tick is not at 100 %
+    };
+    TickColorsDialog(const Spec& spec, QWidget* parent = nullptr);
+    // Knob ticks, with the angle of each tick.
+    static Spec knobSpec(const bd::KnobSettings& knob);
     const QVector<QColor>& colors() const { return m_colors; }
 
 signals:
@@ -25,7 +41,7 @@ private:
     void rebuildRows();
     void setAll(const std::function<QColor(int, qreal)>& colorFor);
 
-    bd::KnobSettings m_knob;
+    Spec m_spec;
     QVector<QColor> m_colors;
     QVector<QColor> m_off;
     bool m_fillOff = false;         // quick fills apply to the off column

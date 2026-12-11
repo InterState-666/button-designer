@@ -41,6 +41,13 @@ public:
     static QImage render(const ButtonStyle& style, ButtonState state, qreal scale = 1.0,
                          QSizeF minCanvas = {}, int parts = AllParts, qreal turn = 0);
 
+    // Draws the button as vector shapes, its body centred on bodyCentre (for SVG export:
+    // paint through a VectorCanvas so clipped and stroked parts stay shapes). Fill, border,
+    // gloss, shine, label, icon and LED are drawn; shadows, emboss, glows and text shadows
+    // (blurs) are left out. An image fill stays an image.
+    static void paintVector(QPainter& p, const ButtonStyle& style, ButtonState state, QPointF bodyCentre,
+                            int parts = AllParts, qreal turn = 0);
+
     static QPainterPath buttonShape(const QRectF& rect, const ShapeStyle& shape);
     // The LED as drawn: scaled down (keeping its proportions) when it would not fit inside a
     // fixed-size body, or would be wider than the body above or below it.

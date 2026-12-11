@@ -1,8 +1,7 @@
 # Button Designer
 
 A native macOS app (Qt 6 / C++) for designing animated **buttons, toggles, knobs, faders,
-sliders and level meters**, and exporting them as PNG sprite sheets, with loader code for audio
-plug-ins, web pages and games.
+sliders and level meters**, and exporting them as PNG or SVG sprite sheets.
 
 ![Button Designer main window](docs/screenshots/main.png)
 
@@ -60,11 +59,11 @@ plug-ins, web pages and games.
 ![Extract from a sprite sheet](docs/screenshots/extract.png)
 
 **Export**
-- Horizontal, vertical or grid sheets at @1x–@4x, with a gap between frames and optional frame
-  data JSON.
+- Horizontal, vertical or grid sheets at @1x–@4x, with a gap between frames.
+- SVG (vector) sheets: shapes, gradients, borders, gloss, shine, text and icons stay vectors.
+  Shadows, emboss, glows and reflections are left out. Knobs, faders, meters and My Art are
+  embedded as images.
 - Batch export: one sheet per label.
-- `skin.json` describing every control (frame sizes, cells, named states, files for each scale),
-  plus loader code for **JUCE**, **iPlug2**, **HISE**, **CSS/HTML** and **React**.
 
 ![Export options](docs/screenshots/export.png)
 
@@ -128,31 +127,18 @@ build/bd-render presets/glossy-blue.json /tmp/glossy --scales 1,2
 ```
 
 ```bash
-build/bd-render presets/glossy-blue.json /tmp/skin --batch "Play;Options;Quit" --layout vertical --scales 1,2 --skin
+build/bd-render presets/glossy-blue.json /tmp/menu --batch "Play;Options;Quit" --layout vertical --scales 1,2
 ```
 
-## skin.json and loader code
-
-Tick "Write skin.json" when exporting. Each export adds its controls to `skin.json` in the
-output folder (an existing control with the same id is replaced) and writes loader code to
-`loaders/`:
-
-| Target | File | What it gives you |
-| --- | --- | --- |
-| JUCE | `juce/ButtonDesignerSkin.h` | `FilmstripSlider`, `SpriteButton`, `SpriteMeter` and a factory per control |
-| iPlug2 | `iplug2/ButtonDesignerSkin_iPlug2.txt` | `LoadBitmap` and control lines for `mLayoutFunc` |
-| HISE | `hise/ButtonDesignerSkin.js` | HiseScript for onInit: filmstrip knobs and buttons, panel meters |
-| CSS/HTML | `css/skin.css`, `skin.js`, `demo.html` | open `demo.html` to try every control in a browser |
-| React | `react/ButtonDesignerSkin.jsx` | `SpriteButton`, `SpriteToggle`, `SpriteKnob`, `SpriteMeter` |
-
-iPlug2 and HISE need single-strip sheets: use the vertical layout (HISE) or a horizontal or
-vertical strip (iPlug2), and leave out pressed copies of animated frames.
+```bash
+build/bd-render presets/glossy-blue.json /tmp/glossy --svg
+```
 
 ## Project layout
 
 | Path | Contents |
 | --- | --- |
-| `src/core/` | Rendering engine (no UI): styles, renderer, effects, designs and keyframes, controls, art, tracing and selection, sprite sheets, skin and loaders |
+| `src/core/` | Rendering engine (no UI): styles, renderer, effects, designs and keyframes, controls, art, tracing and selection, sprite sheets |
 | `src/app/` | The designer window, panels, preview, filmstrip and dialogs |
 | `tools/bd_render.cpp` | Command-line renderer |
 | `tests/core_tests.cpp` | Core tests |

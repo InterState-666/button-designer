@@ -101,23 +101,14 @@ void BatchExportDialog::exportAll()
 
     QSet<QString> used;
     QStringList errors;
-    QVector<SkinControl> skin;
     int written = 0;
     for (const QString& label : list) {
         QString stem = m_prefix->text() + fileStemForLabel(label);
         for (int n = 2; used.contains(stem); ++n)
             stem = m_prefix->text() + fileStemForLabel(label) + QStringLiteral("-%1").arg(n);
         used.insert(stem);
-        SkinControl sc;
-        sc.id = stem;
-        sc.label = label;
-        sc.design = m_design;
-        written += writeSheets(m_design, &label, opts, m_sheet->scales(), m_sheet->writeJson(),
-                               dir.filePath(stem), &errors, &sc).size();
-        skin.push_back(sc);
+        written += writeSheets(m_design, &label, opts, m_sheet->scales(), m_sheet->svg(), dir.filePath(stem), &errors).size();
     }
-    if (m_sheet->writeSkin())
-        written += writeSkin(dir.absolutePath(), skin, m_sheet->loaders(), &errors).size();
     QApplication::restoreOverrideCursor();
 
     QSettings settings;

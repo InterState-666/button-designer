@@ -6,6 +6,8 @@
 #include "core/ButtonRenderer.h"
 #include "core/ImageEffects.h"
 
+#include <QFont>
+#include <QFontMetricsF>
 #include <QJsonValue>
 #include <QPainter>
 #include <QPainterPath>
@@ -39,6 +41,21 @@ template <typename E> E renum(const QJsonObject& o, const char* k, E d, int max)
 {
     const QJsonValue v = o.value(QLatin1String(k));
     return v.isDouble() ? E(std::clamp(v.toInt(), 0, max)) : d;
+}
+
+QJsonArray colorArray(const QVector<QColor>& colors)
+{
+    QJsonArray a;
+    for (const QColor& c : colors)
+        a.append(cstr(c));
+    return a;
+}
+QVector<QColor> readColorArray(const QJsonObject& o, const char* k)
+{
+    QVector<QColor> out;
+    for (const QJsonValue& v : o.value(QLatin1String(k)).toArray())
+        out.push_back(QColor::fromString(v.toString())); // invalid -> the main colour
+    return out;
 }
 
 // ---------------------------------------------------------------- geometry helpers
@@ -94,7 +111,44 @@ struct KnobGeometry {
     qreal ringRadius = 0;    // pivot to the farthest point of the body: the arc and ticks go outside it
     qreal arcRadius = 0;
     qreal tickInner = 0;
+    qreal labelInner = 0;    // pivot to the labels' near edge
 };
+
+QFont knobLabelFont(const KnobSettings& k)
+{
+    QFont font;
+    font.setPixelSize(std::max(4, int(std::lround(k.labelSize))));
+    font.setBold(k.labelBold);
+    return font;
+}
+
+// The knob's labels: position along the sweep (0..1), text and the tick they belong to.
+struct KnobLabel { qreal t; QString text; int tick; };
+QVector<KnobLabel> knobLabels(const KnobSettings& k)
+{
+    QVector<KnobLabel> out;
+    const bool full = k.sweep >= 359.9;
+    const int n = std::max(1, k.tickCount);
+    auto tickT = [&](int i) { return n == 1 ? 0.5 : qreal(i) / (full ? n : n - 1); };
+    if (k.labels == FaderLabels::Ends) {
+        const int last = std::max(1, n - 1);
+        out.push_back({0, k.labelAt(0, 2), 0});
+        out.push_back({full ? qreal(last) / std::max(2, n) : 1.0, k.labelAt(1, 2), n - 1});
+    } else if (k.labels == FaderLabels::EachTick) {
+        for (int i = 0; i < n; ++i)
+            out.push_back({tickT(i), k.labelAt(i, n), i});
+    }
+    return out;
+}
+
+// Centre of a w x h label whose near edge sits at radius r, at angle a (0 = 12 o'clock).
+QPointF knobLabelCentre(QPointF c, qreal r, qreal a, qreal w, qreal h)
+{
+    const qreal rad = qDegreesToRadians(a);
+    const QPointF u(std::sin(rad), -std::cos(rad));
+    const qreal extent = std::abs(u.x()) * w / 2.0 + std::abs(u.y()) * h / 2.0;
+    return c + u * (r + extent);
+}
 
 qreal maxCornerDistance(QPointF p, QSizeF size)
 {
@@ -144,9 +198,21 @@ KnobGeometry knobGeometry(const ButtonStyle& s, const KnobSettings& k, const Art
         g.arcRadius = g.ringRadius + k.arcGap + k.arcWidth / 2.0;
         outer = std::max(outer, g.ringRadius + k.arcGap + k.arcWidth + (k.arcGlow ? k.arcWidth * 1.5 : 0));
     }
-    if (k.ticks) {
-        g.tickInner = (k.arc ? g.ringRadius + k.arcGap + k.arcWidth : g.ringRadius) + k.tickGap;
+    const qreal ringOut = k.arc ? g.ringRadius + k.arcGap + k.arcWidth : g.ringRadius;
+    g.tickInner = ringOut + k.tickGap;
+    if (k.ticks)
         outer = std::max(outer, g.tickInner + k.tickLength + k.tickWidth);
+    const QVector<KnobLabel> labels = knobLabels(k);
+    if (!labels.isEmpty()) {
+        g.labelInner = (k.ticks && k.tickCount > 0 ? g.tickInner + k.tickLength + k.tickWidth / 2.0 : ringOut) + k.labelGap;
+        const QFontMetricsF fm(knobLabelFont(k));
+        for (const KnobLabel& lb : labels) {
+            if (lb.text.isEmpty())
+                continue;
+            const qreal w = fm.horizontalAdvance(lb.text) + 2, h = fm.height();
+            const QPointF at = knobLabelCentre(QPointF(0, 0), g.labelInner, -k.sweep / 2.0 + lb.t * k.sweep, w, h);
+            outer = std::max({outer, std::abs(at.x()) + w / 2.0, std::abs(at.y()) + h / 2.0});
+        }
     }
     const qreal half = std::ceil(outer + 2);
     g.canvas = QSizeF(2 * half, 2 * half);
@@ -192,6 +258,37 @@ ButtonStyle knobBodyStyle(const ButtonStyle& style)
     }
     return b;
 }
+
+bool FaderSettings::tickLit(int i, int n, qreal v) const
+{
+    if (!tickLightUp)
+        return true;
+    v = std::clamp<qreal>(v, 0, 1);
+    if (tickNearestOnly)
+        return n <= 1 || i == int(std::lround(v * (n - 1)));
+    const qreal t = n == 1 ? 0.5 : qreal(i) / (n - 1);
+    return t <= v + 1e-6;
+}
+
+namespace {
+template <typename S> QString tickLabelText(const S& s, int i, int n)
+{
+    auto number = [&s](qreal x) { return QString::number(x, 'f', std::clamp(s.labelDecimals, 0, 6)); };
+    if (s.labels == FaderLabels::Ends) {
+        if (i == 0)
+            return s.startLabel.isEmpty() ? number(s.labelFrom) : s.startLabel;
+        if (i == n - 1)
+            return s.endLabel.isEmpty() ? number(s.labelTo) : s.endLabel;
+        return {};
+    }
+    if (i >= 0 && i < s.tickLabels.size() && !s.tickLabels[i].isEmpty())
+        return s.tickLabels[i];
+    return number(n <= 1 ? s.labelFrom : s.labelFrom + (s.labelTo - s.labelFrom) * i / (n - 1));
+}
+} // namespace
+
+QString FaderSettings::labelAt(int i, int n) const { return tickLabelText(*this, i, n); }
+QString KnobSettings::labelAt(int i, int n) const { return tickLabelText(*this, i, n); }
 
 bool KnobSettings::tickLit(int i, int n, qreal t, qreal v) const
 {
@@ -290,6 +387,23 @@ QImage renderKnob(const ButtonStyle& s, const KnobSettings& k, const ArtSettings
             pen.setColor(k.tickLit(i, n, t, v) ? k.tickColorAt(i) : k.tickOffColorAt(i));
             p.setPen(pen);
             p.drawLine(polar(c, g.tickInner, a), polar(c, g.tickInner + k.tickLength, a));
+        }
+    }
+
+    const QVector<KnobLabel> labels = knobLabels(k);
+    if (!labels.isEmpty()) {
+        const QFont font = knobLabelFont(k);
+        const QFontMetricsF fm(font);
+        p.setFont(font);
+        const int n = std::max(1, k.tickCount);
+        for (const KnobLabel& lb : labels) {
+            if (lb.text.isEmpty())
+                continue;
+            const qreal w = fm.horizontalAdvance(lb.text) + 2, h = fm.height();
+            const QPointF at = knobLabelCentre(c, g.labelInner, a0 + lb.t * k.sweep, w, h);
+            p.setPen(!k.labelTickColors ? k.labelColor
+                     : k.tickLit(lb.tick, n, lb.t, v) ? k.tickColorAt(lb.tick) : k.tickOffColorAt(lb.tick));
+            p.drawText(QRectF(at.x() - w / 2, at.y() - h / 2, w, h), Qt::AlignCenter, lb.text);
         }
     }
 
@@ -490,7 +604,84 @@ struct FaderGeometry {
     QSizeF capBody;      // along, across
     qreal along0 = 0;    // where the track starts along the axis
     qreal tickOffset = 0;
+    qreal labelStart = 0;  // from the track's centre line to the labels' near edge
 };
+
+QFont labelFont(const FaderSettings& f)
+{
+    QFont font;
+    font.setPixelSize(std::max(4, int(std::lround(f.labelSize))));
+    font.setBold(f.labelBold);
+    return font;
+}
+
+// The labels to draw: position along the travel (0..1), text and the tick whose colour it may take.
+struct FaderLabel { qreal t; QString text; int tick; };
+QVector<FaderLabel> faderLabels(const FaderSettings& f)
+{
+    QVector<FaderLabel> out;
+    if (f.labels == FaderLabels::Ends) {
+        out.push_back({0, f.labelAt(0, 2), 0});
+        out.push_back({1, f.labelAt(1, 2), std::max(0, f.tickCount - 1)});
+    } else if (f.labels == FaderLabels::EachTick) {
+        const int n = std::max(1, f.tickCount);
+        for (int i = 0; i < n; ++i)
+            out.push_back({n == 1 ? 0.5 : qreal(i) / (n - 1), f.labelAt(i, n), i});
+    }
+    return out;
+}
+
+// A colour with `like`'s lightness offset from `base1` applied to `c` (keeps a gradient's shading).
+QColor shiftedLike(const QColor& c, const QColor& base1, const QColor& like)
+{
+    float h, sat, l, a;
+    c.getHslF(&h, &sat, &l, &a);
+    const float dl = like.lightnessF() - base1.lightnessF();
+    QColor out = QColor::fromHslF(h < 0 ? 0 : h, sat, std::clamp(l + dl, 0.0f, 1.0f));
+    out.setAlphaF(like.alphaF());
+    return out;
+}
+
+// Colour from a per-tick list at value v: the nearest step, or blended between steps.
+QColor stepColor(const QVector<QColor>& list, const QColor& fallback, int n, qreal v, bool blend)
+{
+    auto at = [&](int i) { return i >= 0 && i < list.size() && list[i].isValid() ? list[i] : fallback; };
+    if (n <= 1)
+        return at(0);
+    const qreal x = std::clamp<qreal>(v, 0, 1) * (n - 1);
+    if (!blend)
+        return at(int(std::lround(x)));
+    const int i = std::min(int(std::floor(x)), n - 2);
+    return mixColor(at(i), at(i + 1), x - i);
+}
+
+// The cap as drawn at value v: its step colour and its light.
+ButtonStyle faderCapStyle(const ButtonStyle& s, const FaderSettings& f, qreal v)
+{
+    ButtonStyle c = s;
+    const int n = std::max(1, f.tickCount);
+    if (f.capStepColors && c.fill.type != FillType::Image) {
+        const QColor col = stepColor(f.capColors, s.fill.color1, n, v, f.capStepBlend);
+        c.fill.color1 = col;
+        c.fill.color2 = shiftedLike(col, s.fill.color1, s.fill.color2);
+        c.fill.middleColor = shiftedLike(col, s.fill.color1, s.fill.middleColor);
+    }
+    if (f.capLed.enabled) {
+        c.led = f.capLed;
+        c.led.position = LedPosition::InsideLeft; // with no label, the light sits in the middle
+        c.led.litWhenPressed = false;
+        switch (f.capLedMode) {
+        case CapLedMode::Steady: break;
+        case CapLedMode::WithValue: c.led.level = std::clamp<qreal>(v, 0, 1) * 100.0; break;
+        case CapLedMode::TickColor:
+            c.led.level = 100;
+            c.led.onColor = stepColor(f.tickColorsEnabled ? f.tickColors : QVector<QColor>(), f.tickColor, n, v,
+                                      f.capStepBlend);
+            break;
+        }
+    }
+    return c;
+}
 
 FaderGeometry faderGeometry(const ButtonStyle& s, const FaderSettings& f, const ArtSettings& art)
 {
@@ -503,7 +694,7 @@ FaderGeometry faderGeometry(const ButtonStyle& s, const FaderSettings& f, const 
         l.canvas = sz + QSizeF(2 * m, 2 * m);
         l.buttonRect = QRectF(QPointF(m, m), sz);
     } else {
-        l = ButtonRenderer::layout(s);
+        l = ButtonRenderer::layout(faderCapStyle(s, f, 0));
     }
     const bool vert = f.orientation == FaderOrientation::Vertical;
     g.capCanvas = l.canvas;
@@ -512,13 +703,35 @@ FaderGeometry faderGeometry(const ButtonStyle& s, const FaderSettings& f, const 
     const QSizeF capC = vert ? QSizeF(l.canvas.height(), l.canvas.width()) : l.canvas;
 
     const qreal capMarginAlong = (capC.width() - g.capBody.width()) / 2.0;
-    const qreal along = f.length + 2 * capMarginAlong;
-    g.along0 = capMarginAlong;
     g.tickOffset = std::max(f.trackThickness, g.capBody.height()) / 2.0 + f.tickGap;
-    qreal across = capC.height();
-    if (f.ticks)
-        across = std::max(across, 2 * (g.tickOffset + f.tickLength) + 4);
-    across = std::max(across, f.trackThickness + 4);
+    const bool ticks = f.ticks && f.tickCount > 0;
+
+    // How far each side of the track reaches (the canvas stays centred on the track).
+    qreal reach[2] = {capC.height() / 2.0, capC.height() / 2.0};
+    for (int k = 0; k < 2; ++k) {
+        reach[k] = std::max(reach[k], f.trackThickness / 2.0 + 2);
+        if (ticks && f.tickOnSide(k ? 1 : -1))
+            reach[k] = std::max(reach[k], g.tickOffset + f.tickLength + 2);
+    }
+    qreal alongPad = 0;
+    const QVector<FaderLabel> labels = faderLabels(f);
+    if (!labels.isEmpty()) {
+        const QFontMetricsF fm(labelFont(f));
+        qreal w = 0;
+        for (const FaderLabel& lb : labels)
+            w = std::max(w, fm.horizontalAdvance(lb.text) + 2);
+        const qreal h = fm.height();
+        const int side = f.labelSide == TickSides::First ? -1 : 1;
+        g.labelStart = (ticks && f.tickOnSide(side) ? g.tickOffset + f.tickLength : g.tickOffset) + f.labelGap;
+        const int k = side < 0 ? 0 : 1;
+        reach[k] = std::max(reach[k], g.labelStart + (vert ? w : h) + 2);
+        // End labels hang past the ends of the travel by half their size.
+        const qreal toTravel = capMarginAlong + f.endMargin + g.capBody.width() / 2.0;
+        alongPad = std::max<qreal>(0, (vert ? h : w) / 2.0 + 1 - toTravel);
+    }
+    g.along0 = capMarginAlong + alongPad;
+    const qreal along = f.length + 2 * g.along0;
+    const qreal across = 2 * std::max(reach[0], reach[1]);
     g.canvas = vert ? QSizeF(std::ceil(across), std::ceil(along)) : QSizeF(std::ceil(along), std::ceil(across));
     return g;
 }
@@ -531,6 +744,7 @@ QImage renderFader(const ButtonStyle& s, const FaderSettings& f, const ArtSettin
     QImage out = newCanvas(canvas, scale);
     const bool vert = f.orientation == FaderOrientation::Vertical;
     const QSizeF extra = (canvas - g.canvas) / 2.0;
+    v = std::clamp<qreal>(v, 0, 1);
 
     // Work in (along, across) and map to x/y. Value 0 is at the bottom (vertical) or left.
     const qreal acrossMid = (vert ? g.canvas.width() : g.canvas.height()) / 2.0;
@@ -543,21 +757,67 @@ QImage renderFader(const ButtonStyle& s, const FaderSettings& f, const ArtSettin
     const qreal t0 = g.along0, t1 = g.along0 + f.length;
     const qreal travel0 = t0 + f.endMargin + g.capBody.width() / 2.0;
     const qreal travel1 = t1 - f.endMargin - g.capBody.width() / 2.0;
-    const qreal pos = travel0 + (travel1 - travel0) * std::clamp<qreal>(v, 0, 1);
+    const qreal pos = travel0 + (travel1 - travel0) * v;
     const qreal th = f.trackThickness;
+    const int n = f.tickCount;
+    auto tickAlong = [&](int i) { return n == 1 ? (travel0 + travel1) / 2 : travel0 + (travel1 - travel0) * i / (n - 1); };
 
     QPainter p(&out);
     p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
 
-    if (f.ticks && f.tickCount > 0) {
-        p.setPen(QPen(f.tickColor, 1.5, Qt::SolidLine, Qt::FlatCap));
-        for (int i = 0; i < f.tickCount; ++i) {
-            const qreal a = f.tickCount == 1 ? (travel0 + travel1) / 2
-                                             : travel0 + (travel1 - travel0) * i / (f.tickCount - 1);
-            const qreal len = (i == 0 || i == f.tickCount - 1 || i == f.tickCount / 2) ? f.tickLength
-                                                                                       : f.tickLength * 0.6;
-            for (int side : {-1, 1})
-                p.drawLine(pt(a, acrossMid + side * g.tickOffset), pt(a, acrossMid + side * (g.tickOffset + len)));
+    if (f.ticks && n > 0) {
+        auto drawTicks = [&](QPainter& q, bool glowPass) {
+            for (int i = 0; i < n; ++i) {
+                const bool lit = f.tickLit(i, n, v);
+                if (glowPass && !lit)
+                    continue;
+                const qreal a = tickAlong(i);
+                const qreal len = (i == 0 || i == n - 1 || i == n / 2) ? f.tickLength : f.tickLength * 0.6;
+                q.setPen(QPen(lit ? f.tickColorAt(i) : f.tickOffColorAt(i), f.tickWidth * (glowPass ? 2.2 : 1.0),
+                              Qt::SolidLine, Qt::FlatCap));
+                for (int side : {-1, 1})
+                    if (f.tickOnSide(side))
+                        q.drawLine(pt(a, acrossMid + side * g.tickOffset),
+                                   pt(a, acrossMid + side * (g.tickOffset + len)));
+            }
+        };
+        if (f.tickLightUp && f.tickGlow) {
+            QImage glow = blankLike(out);
+            {
+                QPainter gp(&glow);
+                gp.setRenderHint(QPainter::Antialiasing);
+                drawTicks(gp, true);
+            }
+            fx::gaussianBlur(glow, std::max<qreal>(1.5, f.tickWidth * 1.5) * scale);
+            p.drawImage(QPointF(0, 0), glow);
+        }
+        drawTicks(p, false);
+    }
+
+    const QVector<FaderLabel> labels = faderLabels(f);
+    if (!labels.isEmpty()) {
+        const QFont font = labelFont(f);
+        const QFontMetricsF fm(font);
+        p.setFont(font);
+        const int side = f.labelSide == TickSides::First ? -1 : 1;
+        for (const FaderLabel& lb : labels) {
+            if (lb.text.isEmpty())
+                continue;
+            const QPointF at = pt(travel0 + (travel1 - travel0) * lb.t, acrossMid + side * g.labelStart);
+            const qreal w = fm.horizontalAdvance(lb.text) + 2, h = fm.height();
+            QRectF r;
+            int align;
+            if (vert) {
+                r = side > 0 ? QRectF(at.x(), at.y() - h / 2, w, h) : QRectF(at.x() - w, at.y() - h / 2, w, h);
+                align = (side > 0 ? Qt::AlignLeft : Qt::AlignRight) | Qt::AlignVCenter;
+            } else {
+                r = side > 0 ? QRectF(at.x() - w / 2, at.y(), w, h) : QRectF(at.x() - w / 2, at.y() - h, w, h);
+                align = Qt::AlignHCenter | (side > 0 ? Qt::AlignTop : Qt::AlignBottom);
+            }
+            p.setPen(!f.labelTickColors ? f.labelColor
+                     : f.tickLit(lb.tick, std::max(1, f.tickCount), v) ? f.tickColorAt(lb.tick)
+                                                                         : f.tickOffColorAt(lb.tick));
+            p.drawText(r, align, lb.text);
         }
     }
 
@@ -572,7 +832,7 @@ QImage renderFader(const ButtonStyle& s, const FaderSettings& f, const ArtSettin
         p.drawRoundedRect(rect(t0, pos, acrossMid - th / 2 + 1, acrossMid + th / 2 - 1), th / 2, th / 2);
     }
 
-    // Cap: the button renderer, centred at the value position.
+    // Cap: the button renderer (with its step colour and light), centred at the value position.
     QImage cap;
     if (art.enabled) {
         const ArtLayer capArt = loadArt(art, ArtRole::Cap, scale).a;
@@ -582,14 +842,47 @@ QImage renderFader(const ButtonStyle& s, const FaderSettings& f, const ArtSettin
         if (!cap.isNull())
             cap = decorateArt(cap, capArt.logical, art, s, scale, true, true, false);
     } else {
-        cap = ButtonRenderer::render(s, ButtonState::Normal, scale);
+        cap = ButtonRenderer::render(faderCapStyle(s, f, v), ButtonState::Normal, scale);
     }
     const QPointF capCentre = pt(pos, acrossMid);
     p.drawImage(capCentre - QPointF(g.capCanvas.width() / 2.0, g.capCanvas.height() / 2.0), cap);
-    if (f.capLine && !art.enabled) {
-        p.setPen(QPen(f.capLineColor, 2, Qt::SolidLine, Qt::FlatCap));
-        const qreal half = g.capBody.height() * 0.4;
-        p.drawLine(pt(pos, acrossMid - half), pt(pos, acrossMid + half));
+
+    // Indicator, at the middle of the cap.
+    if (f.capPointer != PointerType::None && !art.enabled) {
+        const qreal capHalf = g.capBody.height() / 2.0;
+        const qreal half = capHalf * std::clamp<qreal>(f.capPointerLength, 1, 100) / 100.0;
+        const qreal w = std::max<qreal>(0.5, f.capPointerWidth);
+        p.setPen(Qt::NoPen);
+        p.setBrush(f.capLineColor);
+        switch (f.capPointer) {
+        case PointerType::Line:
+            p.setPen(QPen(f.capLineColor, w, Qt::SolidLine, Qt::FlatCap));
+            p.drawLine(pt(pos, acrossMid - half), pt(pos, acrossMid + half));
+            break;
+        case PointerType::Notch: {
+            const qreal nw = w * 1.6;
+            p.drawRoundedRect(rect(pos - nw / 2, pos + nw / 2, acrossMid - half, acrossMid + half), nw / 3, nw / 3);
+            break;
+        }
+        case PointerType::Dot:
+            p.drawEllipse(capCentre, w, w);
+            break;
+        case PointerType::Triangle: {
+            // At the cap's edges, pointing out to the ticks (both edges with no ticks).
+            const qreal h = w * 3;
+            for (int side : {-1, 1}) {
+                if (f.ticks && f.tickCount > 0 && !f.tickOnSide(side))
+                    continue;
+                const qreal tip = acrossMid + side * (half - 1);
+                const qreal base = acrossMid + side * (half - 1 - h);
+                QPolygonF tri;
+                tri << pt(pos, tip) << pt(pos - h / 2, base) << pt(pos + h / 2, base);
+                p.drawPolygon(tri);
+            }
+            break;
+        }
+        case PointerType::None: break;
+        }
     }
     p.end();
     return out;
@@ -806,6 +1099,12 @@ QJsonObject ControlSettings::toJson() const
                              {"arcZoneMidFrom", k.arcZoneMidFrom}, {"arcZoneHighFrom", k.arcZoneHighFrom},
                              {"arcZoneBlend", k.arcZoneBlend}, {"arcColorTrack", k.arcColorTrack},
                              {"arcTrackOpacity", k.arcTrackOpacity},
+                             {"labels", int(k.labels)}, {"tickLabels", QJsonArray::fromStringList(k.tickLabels)},
+                             {"startLabel", k.startLabel}, {"endLabel", k.endLabel}, {"labelFrom", k.labelFrom},
+                             {"labelTo", k.labelTo}, {"labelDecimals", k.labelDecimals},
+                             {"labelSize", k.labelSize}, {"labelColor", cstr(k.labelColor)},
+                             {"labelBold", k.labelBold}, {"labelGap", k.labelGap},
+                             {"labelTickColors", k.labelTickColors},
                              {"arc", k.arc}, {"arcWidth", k.arcWidth},
                              {"arcGap", k.arcGap}, {"arcTrack", cstr(k.arcTrack)}, {"arcFill", cstr(k.arcFill)},
                              {"arcBipolar", k.arcBipolar}, {"arcGlow", k.arcGlow},
@@ -816,8 +1115,24 @@ QJsonObject ControlSettings::toJson() const
                               {"trackThickness", f.trackThickness}, {"trackColor", cstr(f.trackColor)},
                               {"trackEdge", cstr(f.trackEdge)}, {"fill", f.fill}, {"fillColor", cstr(f.fillColor)},
                               {"endMargin", f.endMargin}, {"ticks", f.ticks}, {"tickCount", f.tickCount},
-                              {"tickLength", f.tickLength}, {"tickGap", f.tickGap}, {"tickColor", cstr(f.tickColor)},
-                              {"capLine", f.capLine}, {"capLineColor", cstr(f.capLineColor)}}},
+                              {"tickLength", f.tickLength}, {"tickWidth", f.tickWidth}, {"tickGap", f.tickGap},
+                              {"tickSides", int(f.tickSides)}, {"tickColor", cstr(f.tickColor)},
+                              {"tickColorsEnabled", f.tickColorsEnabled}, {"tickColors", colorArray(f.tickColors)},
+                              {"tickLightUp", f.tickLightUp}, {"tickNearestOnly", f.tickNearestOnly},
+                              {"tickOffColor", cstr(f.tickOffColor)}, {"tickOffOpacity", f.tickOffOpacity},
+                              {"tickOffColors", colorArray(f.tickOffColors)}, {"tickGlow", f.tickGlow},
+                              // capLine is still written for older versions of the app.
+                              {"capLine", f.capPointer != PointerType::None}, {"capPointer", int(f.capPointer)},
+                              {"capLineColor", cstr(f.capLineColor)}, {"capPointerLength", f.capPointerLength},
+                              {"capPointerWidth", f.capPointerWidth}, {"capStepColors", f.capStepColors},
+                              {"capColors", colorArray(f.capColors)}, {"capStepBlend", f.capStepBlend},
+                              {"capLed", ledToJson(f.capLed)}, {"capLedMode", int(f.capLedMode)},
+                              {"labels", int(f.labels)}, {"tickLabels", QJsonArray::fromStringList(f.tickLabels)},
+                              {"startLabel", f.startLabel}, {"endLabel", f.endLabel}, {"labelFrom", f.labelFrom},
+                              {"labelTo", f.labelTo}, {"labelDecimals", f.labelDecimals},
+                              {"labelSide", int(f.labelSide)}, {"labelSize", f.labelSize},
+                              {"labelColor", cstr(f.labelColor)}, {"labelBold", f.labelBold},
+                              {"labelGap", f.labelGap}, {"labelTickColors", f.labelTickColors}}},
         {"meter", QJsonObject{{"direction", int(m.direction)}, {"length", m.length}, {"thickness", m.thickness},
                               {"segments", m.segments}, {"gap", m.gap}, {"segmentRadius", m.segmentRadius},
                               {"stepped", m.stepped}, {"lowColor", cstr(m.lowColor)}, {"midColor", cstr(m.midColor)},
@@ -890,6 +1205,20 @@ ControlSettings ControlSettings::fromJson(const QJsonObject& o)
     c.knob.arcZoneBlend = rbool(k, "arcZoneBlend", d.knob.arcZoneBlend);
     c.knob.arcColorTrack = rbool(k, "arcColorTrack", d.knob.arcColorTrack);
     c.knob.arcTrackOpacity = std::clamp<qreal>(rnum(k, "arcTrackOpacity", d.knob.arcTrackOpacity), 0, 100);
+    c.knob.labels = renum(k, "labels", d.knob.labels, 2);
+    c.knob.tickLabels.clear();
+    for (const QJsonValue& v : k.value("tickLabels").toArray())
+        c.knob.tickLabels.push_back(v.toString());
+    c.knob.startLabel = k.value("startLabel").toString();
+    c.knob.endLabel = k.value("endLabel").toString();
+    c.knob.labelFrom = rnum(k, "labelFrom", d.knob.labelFrom);
+    c.knob.labelTo = rnum(k, "labelTo", d.knob.labelTo);
+    c.knob.labelDecimals = std::clamp(int(rnum(k, "labelDecimals", d.knob.labelDecimals)), 0, 6);
+    c.knob.labelSize = rnum(k, "labelSize", d.knob.labelSize);
+    c.knob.labelColor = rcol(k, "labelColor", d.knob.labelColor);
+    c.knob.labelBold = rbool(k, "labelBold", d.knob.labelBold);
+    c.knob.labelGap = rnum(k, "labelGap", d.knob.labelGap);
+    c.knob.labelTickColors = rbool(k, "labelTickColors", d.knob.labelTickColors);
     c.knob.tickColors.clear();
     for (const QJsonValue& v : k.value("tickColors").toArray()) {
         const QColor col = QColor::fromString(v.toString());
@@ -923,8 +1252,44 @@ ControlSettings ControlSettings::fromJson(const QJsonObject& o)
     c.fader.tickLength = rnum(f, "tickLength", d.fader.tickLength);
     c.fader.tickGap = rnum(f, "tickGap", d.fader.tickGap);
     c.fader.tickColor = rcol(f, "tickColor", d.fader.tickColor);
-    c.fader.capLine = rbool(f, "capLine", d.fader.capLine);
-    c.fader.capLineColor = rcol(f, "capLineColor", d.fader.capLineColor);
+    FaderSettings& fs = c.fader;
+    const FaderSettings& fd = d.fader;
+    fs.tickWidth = rnum(f, "tickWidth", fd.tickWidth);
+    fs.tickSides = renum(f, "tickSides", fd.tickSides, 2);
+    fs.tickColorsEnabled = rbool(f, "tickColorsEnabled", fd.tickColorsEnabled);
+    fs.tickColors = readColorArray(f, "tickColors");
+    fs.tickLightUp = rbool(f, "tickLightUp", fd.tickLightUp);
+    fs.tickNearestOnly = rbool(f, "tickNearestOnly", fd.tickNearestOnly);
+    fs.tickOffColor = rcol(f, "tickOffColor", fd.tickOffColor);
+    fs.tickOffOpacity = std::clamp<qreal>(rnum(f, "tickOffOpacity", fd.tickOffOpacity), 0, 100);
+    fs.tickOffColors = readColorArray(f, "tickOffColors");
+    fs.tickGlow = rbool(f, "tickGlow", fd.tickGlow);
+    // Files from before the indicator choice only say whether the cap line is drawn.
+    fs.capPointer = f.contains("capPointer") ? renum(f, "capPointer", fd.capPointer, 4)
+                    : rbool(f, "capLine", true) ? PointerType::Line : PointerType::None;
+    fs.capLineColor = rcol(f, "capLineColor", fd.capLineColor);
+    fs.capPointerLength = std::clamp<qreal>(rnum(f, "capPointerLength", fd.capPointerLength), 1, 100);
+    fs.capPointerWidth = rnum(f, "capPointerWidth", fd.capPointerWidth);
+    fs.capStepColors = rbool(f, "capStepColors", fd.capStepColors);
+    fs.capColors = readColorArray(f, "capColors");
+    fs.capStepBlend = rbool(f, "capStepBlend", fd.capStepBlend);
+    fs.capLed = ledFromJson(f.value("capLed").toObject(), fd.capLed);
+    fs.capLedMode = renum(f, "capLedMode", fd.capLedMode, 2);
+    fs.labels = renum(f, "labels", fd.labels, 2);
+    fs.tickLabels.clear();
+    for (const QJsonValue& v : f.value("tickLabels").toArray())
+        fs.tickLabels.push_back(v.toString());
+    fs.startLabel = f.value("startLabel").toString();
+    fs.endLabel = f.value("endLabel").toString();
+    fs.labelFrom = rnum(f, "labelFrom", fd.labelFrom);
+    fs.labelTo = rnum(f, "labelTo", fd.labelTo);
+    fs.labelDecimals = std::clamp(int(rnum(f, "labelDecimals", fd.labelDecimals)), 0, 6);
+    fs.labelSide = renum(f, "labelSide", fd.labelSide, 2);
+    fs.labelSize = rnum(f, "labelSize", fd.labelSize);
+    fs.labelColor = rcol(f, "labelColor", fd.labelColor);
+    fs.labelBold = rbool(f, "labelBold", fd.labelBold);
+    fs.labelGap = rnum(f, "labelGap", fd.labelGap);
+    fs.labelTickColors = rbool(f, "labelTickColors", fd.labelTickColors);
 
     const QJsonObject m = o.value("meter").toObject();
     c.meter.direction = renum(m, "direction", d.meter.direction, 3);

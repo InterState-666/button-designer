@@ -538,6 +538,7 @@ void MainWindow::syncAnimationBar()
     m_curveAmount->setVisible(m_design.curve != ValueCurve::Linear);
     m_tabs->setTabEnabled(1, value);
     m_panel->setControlType(m_design.type);
+    m_controls->setCapBaseColor(m_design.start.fill.color1);
     if (value)
         m_controls->setSettings(m_design.controls, m_design.type);
     m_art->setArt(m_design.controls.art, m_design.type);
@@ -756,6 +757,7 @@ void MainWindow::onStyleEdited()
 {
     if (m_switching)
         return;
+    m_controls->setCapBaseColor(m_panel->style().fill.color1);
     if (m_editKey >= 0) {
         // Editing a frame between Start and End: it becomes (or updates) a keyframe.
         const ButtonStyle st = m_panel->style();

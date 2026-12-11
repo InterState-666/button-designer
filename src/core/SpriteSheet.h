@@ -30,6 +30,15 @@ struct SpriteSheet {
     QJsonObject meta;       // frame rectangles and settings, for the frame-data JSON
 };
 
+// Where each frame goes: one frame size (logical pixels, scale 1) and a (column, row) per frame.
+struct SheetGrid {
+    QSizeF frame;
+    QVector<QPoint> cells;
+    int columns = 1;
+    int rows = 1;
+};
+SheetGrid sheetGrid(const QVector<Frame>& frames, const SheetOptions& options);
+
 SpriteSheet renderSheet(const QVector<Frame>& frames, const SheetOptions& options);
 
 // Convenience: all frames of a design (optionally relabelled).

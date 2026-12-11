@@ -18,19 +18,40 @@
 
 using namespace bd;
 
-TickColorsDialog::TickColorsDialog(const KnobSettings& knob, QWidget* parent) : QDialog(parent), m_knob(knob)
+TickColorsDialog::Spec TickColorsDialog::knobSpec(const KnobSettings& knob)
 {
-    setWindowTitle(tr("Individual Tick Colours"));
-    m_colors = knob.tickColors;
-    m_colors.resize(std::max(1, knob.tickCount));
+    Spec s;
+    s.title = tr("Individual Tick Colours");
+    s.count = knob.tickCount;
+    s.color = knob.tickColor;
+    s.colors = knob.tickColors;
+    s.offColor = knob.tickOffColor;
+    s.offColors = knob.tickOffColors;
+    s.whereHeader = tr("Angle");
+    s.wraps = knob.sweep >= 359.9;
+    const int n = std::max(1, knob.tickCount);
+    const qreal sweep = knob.sweep;
+    s.where = [n, sweep](int i) {
+        const bool full = sweep >= 359.9;
+        const qreal t = n == 1 ? 0.5 : qreal(i) / (full ? n : n - 1);
+        return QStringLiteral("%1°").arg(qRound(-sweep / 2.0 + t * sweep)); // 0° = 12 o'clock
+    };
+    return s;
+}
+
+TickColorsDialog::TickColorsDialog(const Spec& spec, QWidget* parent) : QDialog(parent), m_spec(spec)
+{
+    setWindowTitle(spec.title);
+    m_colors = spec.colors;
+    m_colors.resize(std::max(1, spec.count));
     for (QColor& c : m_colors)
         if (!c.isValid())
-            c = knob.tickColor;
-    m_off = knob.tickOffColors;
+            c = spec.color;
+    m_off = spec.offColors;
     m_off.resize(m_colors.size());
     for (QColor& c : m_off)
         if (!c.isValid())
-            c = knob.tickOffColor;
+            c = spec.offColor;
 
     auto* root = new QHBoxLayout(this);
 
@@ -54,11 +75,12 @@ TickColorsDialog::TickColorsDialog(const KnobSettings& knob, QWidget* parent) : 
     tv->addWidget(toLit);
     tv->addWidget(toOff);
     side->addWidget(target);
+    target->setVisible(spec.withOff);
     connect(toOff, &QRadioButton::toggled, this, [this](bool on) { m_fillOff = on; });
     auto* one = new QGroupBox(tr("All One Colour"));
     auto* of = new QFormLayout(one);
     auto* oneColor = new ColorButton;
-    oneColor->setColor(knob.tickColor);
+    oneColor->setColor(spec.color);
     auto* oneApply = new QPushButton(tr("Apply"));
     of->addRow(tr("Colour"), oneColor);
     of->addRow(QString(), oneApply);
@@ -127,7 +149,7 @@ TickColorsDialog::TickColorsDialog(const KnobSettings& knob, QWidget* parent) : 
         setAll([=](int, qreal t) { return t >= t2 - 1e-9 ? hi : t >= t1 - 1e-9 ? mid : lo; });
     });
     connect(reset, &QPushButton::clicked, this, [this] {
-        setAll([c = m_fillOff ? m_knob.tickOffColor : m_knob.tickColor](int, qreal) { return c; });
+        setAll([c = m_fillOff ? m_spec.offColor : m_spec.color](int, qreal) { return c; });
     });
 
     rebuildRows();
@@ -142,19 +164,21 @@ void TickColorsDialog::rebuildRows()
         delete it->widget();
         delete it;
     }
-    m_grid->addWidget(new QLabel(tr("<b>Tick</b>")), 0, 0);
-    m_grid->addWidget(new QLabel(tr("<b>Value</b>")), 0, 1);
-    m_grid->addWidget(new QLabel(tr("<b>Angle</b>")), 0, 2);
-    m_grid->addWidget(new QLabel(tr("<b>Lit</b>")), 0, 3);
-    m_grid->addWidget(new QLabel(tr("<b>Off</b>")), 0, 4);
+    auto bold = [](const QString& t) { return new QLabel(QStringLiteral("<b>%1</b>").arg(t.toHtmlEscaped())); };
+    m_grid->addWidget(bold(tr("Tick")), 0, 0);
+    m_grid->addWidget(bold(m_spec.valueHeader), 0, 1);
+    if (m_spec.where)
+        m_grid->addWidget(bold(m_spec.whereHeader), 0, 2);
+    m_grid->addWidget(bold(m_spec.litHeader), 0, 3);
+    if (m_spec.withOff)
+        m_grid->addWidget(bold(tr("Off")), 0, 4);
     const int n = int(m_colors.size());
-    const bool full = m_knob.sweep >= 359.9;
     for (int i = 0; i < n; ++i) {
-        const qreal t = n == 1 ? 0.5 : qreal(i) / (full ? n : n - 1);
-        const qreal angle = -m_knob.sweep / 2.0 + t * m_knob.sweep; // 0° = 12 o'clock
+        const qreal t = n == 1 ? 0.5 : qreal(i) / (m_spec.wraps ? n : n - 1);
         m_grid->addWidget(new QLabel(QString::number(i + 1)), i + 1, 0);
         m_grid->addWidget(new QLabel(QStringLiteral("%1 %").arg(qRound(t * 100))), i + 1, 1);
-        m_grid->addWidget(new QLabel(QStringLiteral("%1°").arg(qRound(angle))), i + 1, 2);
+        if (m_spec.where)
+            m_grid->addWidget(new QLabel(m_spec.where(i)), i + 1, 2);
         auto* b = new ColorButton;
         b->setColor(m_colors[i]);
         connect(b, &ColorButton::colorChanged, this, [this, i](const QColor& c) {
@@ -171,6 +195,7 @@ void TickColorsDialog::rebuildRows()
             emit colorsChanged(m_colors, m_off);
         });
         m_grid->addWidget(ob, i + 1, 4);
+        ob->setVisible(m_spec.withOff);
         m_offButtons.push_back(ob);
     }
     m_grid->setRowStretch(n + 1, 1);

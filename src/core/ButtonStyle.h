@@ -171,6 +171,7 @@ struct LedStyle {
     bool notch = true;                          // recessed hole around the lamp
     qreal notchSize = 2;                        // pixels of bezel around the lamp
     LedNotchShape notchShape = LedNotchShape::SameAsLed;
+    QColor notchColor = Qt::black;              // the shadowed side of the notch
     bool glow = true;
     qreal glowIntensity = 70;                   // 0..100
     qreal glowSize = 8;                         // pixels
@@ -179,6 +180,9 @@ struct LedStyle {
 
     bool inside() const { return position == LedPosition::InsideLeft || position == LedPosition::InsideRight; }
 };
+
+QJsonObject ledToJson(const LedStyle& led);
+LedStyle ledFromJson(const QJsonObject& o, const LedStyle& defaults = LedStyle());
 
 struct ButtonStyle {
     TextStyle text;

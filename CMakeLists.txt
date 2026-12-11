@@ -19,8 +19,9 @@ add_library(bdcore STATIC
     src/core/Filmstrip.h        src/core/Filmstrip.cpp
     src/core/SvgPath.h          src/core/SvgPath.cpp
     src/core/Selection.h        src/core/Selection.cpp
+    src/core/VectorCanvas.h     src/core/VectorCanvas.cpp
+    src/core/SvgExport.h        src/core/SvgExport.cpp
     src/core/Trace.h            src/core/Trace.cpp
-    src/core/Skin.h             src/core/Skin.cpp
 )
 target_include_directories(bdcore PUBLIC src)
 target_link_libraries(bdcore PUBLIC Qt6::Core Qt6::Gui Qt6::Svg)

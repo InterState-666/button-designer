@@ -38,21 +38,19 @@ void ExportDialog::doExport()
     QSettings settings;
     const QString dir = settings.value("lastExportDir",
         QStandardPaths::writableLocation(QStandardPaths::DownloadLocation)).toString();
+    const bool svg = m_sheet->svg();
+    const QString ext = svg ? QStringLiteral(".svg") : QStringLiteral(".png");
     QString path = QFileDialog::getSaveFileName(this, windowTitle(),
-        QDir(dir).filePath(fileStemForLabel(m_design.start.text.text) + ".png"), tr("PNG images (*.png)"));
+        QDir(dir).filePath(fileStemForLabel(m_design.start.text.text) + ext),
+        svg ? tr("SVG images (*.svg)") : tr("PNG images (*.png)"));
     if (path.isEmpty())
         return;
-    if (path.endsWith(QLatin1String(".png"), Qt::CaseInsensitive))
+    if (path.endsWith(ext, Qt::CaseInsensitive))
         path.chop(4);
 
     QApplication::setOverrideCursor(Qt::WaitCursor);
     QStringList errors;
-    SkinControl skin;
-    skin.id = QFileInfo(path).fileName();
-    skin.design = m_design;
-    writeSheets(m_design, nullptr, m_sheet->options(), m_sheet->scales(), m_sheet->writeJson(), path, &errors, &skin);
-    if (m_sheet->writeSkin())
-        writeSkin(QFileInfo(path).absolutePath(), {skin}, m_sheet->loaders(), &errors);
+    writeSheets(m_design, nullptr, m_sheet->options(), m_sheet->scales(), svg, path, &errors);
     QApplication::restoreOverrideCursor();
     m_sheet->saveSettings();
     settings.setValue("lastExportDir", QFileInfo(path).absolutePath());

@@ -533,6 +533,7 @@ void StylePanel::buildLed()
          {tr("Octagon"), LedNotchShape::Octagon},           {tr("Star"), LedNotchShape::Star}});
     nsh->setToolTip(tr("A notch shaped unlike the LED is made big enough to hold all of it."));
     showRowIf(f, nsh, [&l] { return l.notch; });
+    showRowIf(f, addColor(f, tr("Notch colour"), &l.notchColor), [&l] { return l.notch; });
     addCheck(f, tr("Glow when lit"), &l.glow);
     QWidget* gi = addNumber(f, tr("Glow intensity"), &l.glowIntensity, 0, 100, tr(" %"));
     QWidget* gs = addNumber(f, tr("Glow size"), &l.glowSize, 0, 60, tr(" px"), 1);

@@ -5,6 +5,9 @@
 #include <QImage>
 #include <QJsonObject>
 #include <QSizeF>
+#include <QStringList>
+#include <QVector>
+#include <algorithm>
 
 namespace bd {
 
@@ -13,6 +16,8 @@ namespace bd {
 // option applies to it.
 
 enum class PointerType { Line, Dot, Notch, Triangle, None };
+// Labels at the ticks: none, one at every tick, or one at each end of the travel.
+enum class FaderLabels { None, EachTick, Ends };
 enum class ArcColoring { Solid, Gradient, Zones, MatchTicks };
 
 struct KnobSettings {
@@ -22,7 +27,7 @@ struct KnobSettings {
     qreal pointerLength = 35;        // percent of the body radius
     qreal pointerWidth = 3;          // pixels (dot / triangle size)
     qreal pointerInset = 12;         // percent of radius from the edge
-    bool ticks = true;
+    bool ticks = true;               // draw the tick lines (labels use the ticks' positions either way)
     int tickCount = 11;
     qreal tickLength = 5;
     qreal tickWidth = 1.5;
@@ -75,6 +80,19 @@ struct KnobSettings {
     qreal arcTrackOpacity = 25;      // percent
     // The fill colour at position t (0 = start of the sweep, 1 = end).
     QColor arcColorAt(qreal t) const;
+    // Labels round the outside, at the ticks' angles (with or without the tick lines).
+    FaderLabels labels = FaderLabels::None;
+    QStringList tickLabels;          // per tick; empty -> a number from labelFrom..labelTo
+    QString startLabel, endLabel;    // Ends mode; empty -> labelFrom / labelTo
+    qreal labelFrom = 0;
+    qreal labelTo = 10;
+    int labelDecimals = 0;
+    qreal labelSize = 11;
+    QColor labelColor = QColor("#d1d5db");
+    bool labelBold = false;
+    qreal labelGap = 4;              // beyond the ticks (or arc, or body)
+    bool labelTickColors = false;    // each label in its tick's colour, lit or off
+    QString labelAt(int i, int n) const;
     bool rotateBody = true;          // the body (fill, border, grip, your art) turns with the value;
                                      // shadows, gloss, emboss and the label stay fixed
     bool grip = true;                // ridges round the body edge that turn with the knob
@@ -86,6 +104,11 @@ struct KnobSettings {
 
 enum class FaderOrientation { Vertical, Horizontal };
 
+// Which side of the track ticks (or labels) go on. First is above (horizontal) or left
+// (vertical); Second is below or right.
+enum class TickSides { Both, First, Second };
+enum class CapLedMode { Steady, WithValue, TickColor };
+
 struct FaderSettings {
     FaderOrientation orientation = FaderOrientation::Vertical;
     qreal length = 200;              // track length in pixels
@@ -95,13 +118,77 @@ struct FaderSettings {
     bool fill = true;                // coloured track below the cap
     QColor fillColor = QColor("#f97316");
     qreal endMargin = 0;             // extra space at each end of the travel
-    bool ticks = true;
+
+    bool ticks = true;               // draw the tick lines (labels use the ticks' positions either way)
     int tickCount = 11;
     qreal tickLength = 8;
+    qreal tickWidth = 1.5;
     qreal tickGap = 6;               // from the track edge
+    TickSides tickSides = TickSides::Both;
     QColor tickColor = QColor("#9ca3af");
-    bool capLine = true;             // line across the cap centre
+    bool tickColorsEnabled = false;  // tickColors (one per tick) instead of tickColor
+    QVector<QColor> tickColors;
+    bool tickLightUp = false;        // ticks up to the value lit, the rest in the off colour
+    bool tickNearestOnly = false;    // only the tick at the value lights
+    QColor tickOffColor = QColor("#4b5563");
+    qreal tickOffOpacity = 100;      // percent
+    QVector<QColor> tickOffColors;
+    bool tickGlow = false;
+    QColor tickColorAt(int i) const
+    {
+        return tickColorsEnabled && i >= 0 && i < tickColors.size() && tickColors[i].isValid() ? tickColors[i]
+                                                                                              : tickColor;
+    }
+    QColor tickOffColorAt(int i) const
+    {
+        QColor c = tickColorsEnabled && i >= 0 && i < tickOffColors.size() && tickOffColors[i].isValid()
+                       ? tickOffColors[i]
+                       : tickOffColor;
+        c.setAlphaF(float(c.alphaF() * std::clamp<qreal>(tickOffOpacity, 0, 100) / 100.0));
+        return c;
+    }
+    // Whether tick i of n is lit at value v (0..1).
+    bool tickLit(int i, int n, qreal v) const;
+
+    // Indicator on the cap, always at its middle.
+    PointerType capPointer = PointerType::Line;
     QColor capLineColor = QColor(255, 255, 255, 220);
+    qreal capPointerLength = 80;     // percent of the cap's thickness across the track
+    qreal capPointerWidth = 2;       // pixels (dot / triangle size)
+
+    // The cap's colour at each tick step (into the fill's first colour).
+    bool capStepColors = false;
+    QVector<QColor> capColors;       // per tick; missing -> the style's colour
+    bool capStepBlend = false;       // blend between steps instead of jumping
+
+    // A light set into the cap.
+    LedStyle capLed = [] {
+        LedStyle l;
+        l.enabled = false;
+        l.level = 100;
+        return l;
+    }();
+    CapLedMode capLedMode = CapLedMode::WithValue;
+
+    // Labels beside the ticks.
+    FaderLabels labels = FaderLabels::None;
+    QStringList tickLabels;          // per tick; empty -> a number from labelFrom..labelTo
+    QString startLabel, endLabel;    // Ends mode; empty -> labelFrom / labelTo
+    qreal labelFrom = 0;
+    qreal labelTo = 10;
+    int labelDecimals = 0;
+    TickSides labelSide = TickSides::Second; // First or Second
+    qreal labelSize = 11;
+    QColor labelColor = QColor("#d1d5db");
+    bool labelBold = false;
+    qreal labelGap = 4;
+    bool labelTickColors = false;    // each label in its tick's colour, lit or off
+    // The text at tick i of n (Ends mode: only the first and last have text).
+    QString labelAt(int i, int n) const;
+    bool tickOnSide(int side) const  // side -1 (first) or +1 (second)
+    {
+        return tickSides == TickSides::Both || (side < 0) == (tickSides == TickSides::First);
+    }
 };
 
 enum class MeterDirection { Up, Down, Right, Left };

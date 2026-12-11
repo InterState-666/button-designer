@@ -2,8 +2,14 @@
 
 #include "TickColorsDialog.h"
 
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QVBoxLayout>
 
 #include <QFormLayout>
 
@@ -92,14 +98,16 @@ void ControlPanel::buildKnob()
               [&k] { return k.arcColoring != ArcColoring::Solid && k.arcColorTrack; });
     showSectionIf(a, knob);
 
-    QFormLayout* t = addSection(tr("Knob Ticks"), &k.ticks);
+    QFormLayout* t = addSection(tr("Knob Ticks"));
     addInt(t, tr("Count"), &k.tickCount, 1, 101);
-    addNumber(t, tr("Length"), &k.tickLength, 1, 60, tr(" px"), 1);
-    addNumber(t, tr("Width"), &k.tickWidth, 0.5, 10, tr(" px"), 1);
-    addNumber(t, tr("Gap"), &k.tickGap, 0, 60, tr(" px"), 1);
+    addCheck(t, tr("Show tick lines"), &k.ticks);
+    auto lines = [&k] { return k.ticks; };
+    showRowIf(t, addNumber(t, tr("Length"), &k.tickLength, 1, 60, tr(" px"), 1), lines);
+    showRowIf(t, addNumber(t, tr("Width"), &k.tickWidth, 0.5, 10, tr(" px"), 1), lines);
+    showRowIf(t, addNumber(t, tr("Gap"), &k.tickGap, 0, 60, tr(" px"), 1), lines);
     addColor(t, tr("Color"), &k.tickColor);
     addCheck(t, tr("Light up ticks with the value"), &k.tickLightUp);
-    auto lit = [&k] { return k.ticks && k.tickLightUp; };
+    auto lit = [&k] { return k.tickLightUp; };
     showRowIf(t, addCheck(t, tr("Only the tick at the value"), &k.tickNearestOnly), lit);
     showRowIf(t, addColor(t, tr("Off color"), &k.tickOffColor), lit);
     showRowIf(t, addNumber(t, tr("Off opacity"), &k.tickOffOpacity, 0, 100, tr(" %")), lit);
@@ -110,7 +118,7 @@ void ControlPanel::buildKnob()
     t->addRow(QString(), perTick);
     connect(perTick, &QPushButton::clicked, this, [this] {
         KnobSettings& kk = m_settings.knob;
-        auto* dlg = new TickColorsDialog(kk, this);
+        auto* dlg = new TickColorsDialog(TickColorsDialog::knobSpec(kk), this);
         dlg->setAttribute(Qt::WA_DeleteOnClose);
         connect(dlg, &TickColorsDialog::colorsChanged, this,
                 [this](const QVector<QColor>& colors, const QVector<QColor>& offColors) {
@@ -123,11 +131,38 @@ void ControlPanel::buildKnob()
         dlg->show(); // a pop-out window: the preview updates while it is open
     });
     showSectionIf(t, knob);
+
+    QFormLayout* lb = addSection(tr("Tick Labels"));
+    addChoice<FaderLabels>(lb, tr("Labels"), &k.labels,
+                           {{tr("None"), FaderLabels::None}, {tr("At every tick"), FaderLabels::EachTick},
+                            {tr("At each end"), FaderLabels::Ends}});
+    auto labelled = [&k] { return k.labels != FaderLabels::None; };
+    showRowIf(lb, addNumber(lb, tr("Numbers from"), &k.labelFrom, -1e6, 1e6, QString(), 2), labelled);
+    showRowIf(lb, addNumber(lb, tr("Numbers to"), &k.labelTo, -1e6, 1e6, QString(), 2), labelled);
+    showRowIf(lb, addInt(lb, tr("Decimal places"), &k.labelDecimals, 0, 6), labelled);
+    showRowIf(lb, addNumber(lb, tr("Text size"), &k.labelSize, 4, 200, tr(" px"), 1), labelled);
+    showRowIf(lb, addColor(lb, tr("Colour"), &k.labelColor), labelled);
+    showRowIf(lb, addCheck(lb, tr("Bold"), &k.labelBold), labelled);
+    showRowIf(lb, addNumber(lb, tr("Gap"), &k.labelGap, 0, 100, tr(" px"), 1), labelled);
+    showRowIf(lb, addCheck(lb, tr("In the tick colours"), &k.labelTickColors), labelled);
+    auto* editLabels = new QPushButton(tr("Edit Labels…"));
+    editLabels->setToolTip(tr("Type each label; leave one empty for its number"));
+    lb->addRow(QString(), editLabels);
+    showRowIf(lb, editLabels, labelled);
+    connect(editLabels, &QPushButton::clicked, this, [this] { editTickLabels(true); });
+    auto* lbNote = new QLabel(tr("Labels sit at the tick positions, so they work with the tick lines turned off "
+                                 "(Knob Ticks > Show tick lines). The tick count sets how many there are."));
+    lbNote->setWordWrap(true);
+    lbNote->setStyleSheet(QStringLiteral("color: palette(placeholder-text);"));
+    lb->addRow(lbNote);
+    showRowIf(lb, lbNote, labelled);
+    showSectionIf(lb, knob);
 }
 
 void ControlPanel::buildFader()
 {
     auto fader = [this] { return m_type == ControlType::Fader || m_type == ControlType::Slider; };
+    auto vertical = [this] { return m_type == ControlType::Fader; };
     FaderSettings& fs = m_settings.fader;
 
     QFormLayout* f = addSection(tr("Track"));
@@ -136,22 +171,245 @@ void ControlPanel::buildFader()
     addColor(f, tr("Color"), &fs.trackColor);
     addColor(f, tr("Edge"), &fs.trackEdge);
     addNumber(f, tr("End margin"), &fs.endMargin, 0, 500, tr(" px"));
-    QWidget* fill = addCheck(f, tr("Fill up to the cap"), &fs.fill);
+    addCheck(f, tr("Fill up to the cap"), &fs.fill);
     QWidget* fc = addColor(f, tr("Fill color"), &fs.fillColor);
-    Q_UNUSED(fill);
     showRowIf(f, fc, [&fs] { return fs.fill; });
-    QWidget* cl = addCheck(f, tr("Line across the cap"), &fs.capLine);
-    Q_UNUSED(cl);
-    QWidget* clc = addColor(f, tr("Cap line color"), &fs.capLineColor);
-    showRowIf(f, clc, [&fs] { return fs.capLine; });
     showSectionIf(f, fader);
 
-    QFormLayout* t = addSection(tr("Track Ticks"), &fs.ticks);
+    // Indicator on the cap, always at its middle.
+    QFormLayout* ind = addSection(tr("Cap Indicator"));
+    addChoice<PointerType>(ind, tr("Indicator"), &fs.capPointer,
+                           {{tr("Line across the cap"), PointerType::Line}, {tr("Dot"), PointerType::Dot},
+                            {tr("Notch"), PointerType::Notch}, {tr("Triangles (to the ticks)"), PointerType::Triangle},
+                            {tr("None"), PointerType::None}});
+    auto hasPointer = [&fs] { return fs.capPointer != PointerType::None; };
+    showRowIf(ind, addColor(ind, tr("Color"), &fs.capLineColor), hasPointer);
+    showRowIf(ind, addNumber(ind, tr("Length"), &fs.capPointerLength, 1, 100, tr(" % of the cap")),
+              [&fs] { return fs.capPointer != PointerType::None && fs.capPointer != PointerType::Dot; });
+    showRowIf(ind, addNumber(ind, tr("Width"), &fs.capPointerWidth, 0.5, 40, tr(" px"), 1), hasPointer);
+    auto* indNote = new QLabel(tr("Drawn at the middle of the cap. Not drawn on your own cap art."));
+    indNote->setWordWrap(true);
+    ind->addRow(indNote);
+    showSectionIf(ind, fader);
+
+    // The cap's colour at each tick step.
+    QFormLayout* cc = addSection(tr("Cap Colour at Each Tick"), &fs.capStepColors);
+    addCheck(cc, tr("Blend between steps"), &fs.capStepBlend);
+    auto* capColours = new QPushButton(tr("Cap Colours…"));
+    capColours->setToolTip(tr("Choose the cap's colour at every tick"));
+    cc->addRow(QString(), capColours);
+    auto* ccNote = new QLabel(tr("Sets the fill's first colour in the Style tab; gradients keep their shading."));
+    ccNote->setWordWrap(true);
+    cc->addRow(ccNote);
+    connect(capColours, &QPushButton::clicked, this, [this] {
+        const FaderSettings& ff = m_settings.fader;
+        TickColorsDialog::Spec spec;
+        spec.title = tr("Cap Colour at Each Tick");
+        spec.count = std::max(1, ff.tickCount);
+        spec.color = m_capBaseColor;
+        spec.colors = ff.capColors;
+        spec.withOff = false;
+        spec.litHeader = tr("Cap colour");
+        spec.whereHeader = tr("Label");
+        spec.where = [ff](int i) { return ff.labelAt(i, std::max(1, ff.tickCount)); };
+        auto* dlg = new TickColorsDialog(spec, this);
+        dlg->setAttribute(Qt::WA_DeleteOnClose);
+        connect(dlg, &TickColorsDialog::colorsChanged, this, [this](const QVector<QColor>& colors, const QVector<QColor>&) {
+            m_settings.fader.capColors = colors;
+            m_settings.fader.capStepColors = true;
+            syncAll();
+            onEdited();
+        });
+        dlg->show();
+    });
+    showSectionIf(cc, [this, fader] { return fader() && !m_settings.art.enabled; });
+
+    // A light set into the cap.
+    LedStyle& led = fs.capLed;
+    QFormLayout* cl = addSection(tr("Cap Light"), &led.enabled);
+    addChoice<CapLedMode>(cl, tr("Lights"), &fs.capLedMode,
+                          {{tr("With the value (off at 0, full at the top)"), CapLedMode::WithValue},
+                           {tr("Steady"), CapLedMode::Steady},
+                           {tr("In the colour of the tick at the value"), CapLedMode::TickColor}});
+    showRowIf(cl, addNumber(cl, tr("Brightness"), &led.level, 0, 100, tr(" %")),
+              [&fs] { return fs.capLedMode == CapLedMode::Steady; });
+    addChoice<LedShape>(cl, tr("Shape"), &led.shape,
+                        {{tr("Circle"), LedShape::Circle},     {tr("Square"), LedShape::Square},
+                         {tr("Bar"), LedShape::Bar},           {tr("Diamond"), LedShape::Diamond},
+                         {tr("Triangle"), LedShape::Triangle}, {tr("Pentagon"), LedShape::Pentagon},
+                         {tr("Hexagon"), LedShape::Hexagon},   {tr("Octagon"), LedShape::Octagon},
+                         {tr("Star"), LedShape::Star}});
+    addNumber(cl, tr("Width"), &led.width, 2, 200, tr(" px"), 1);
+    addNumber(cl, tr("Height"), &led.height, 2, 200, tr(" px"), 1);
+    showRowIf(cl, addNumber(cl, tr("Corner rounding"), &led.radius, 0, 100, tr(" px"), 1),
+              [&led] { return led.shape != LedShape::Circle && led.shape != LedShape::Diamond; });
+    showRowIf(cl, addColor(cl, tr("On colour"), &led.onColor),
+              [&fs] { return fs.capLedMode != CapLedMode::TickColor; });
+    addColor(cl, tr("Off colour"), &led.offColor);
+    addCheck(cl, tr("Notch (recessed hole)"), &led.notch);
+    auto notch = [&led] { return led.notch; };
+    showRowIf(cl, addNumber(cl, tr("Notch size"), &led.notchSize, 0, 20, tr(" px"), 1), notch);
+    showRowIf(cl, addChoice<LedNotchShape>(
+                      cl, tr("Notch shape"), &led.notchShape,
+                      {{tr("Same as the light"), LedNotchShape::SameAsLed}, {tr("Circle"), LedNotchShape::Circle},
+                       {tr("Square"), LedNotchShape::Square},               {tr("Bar"), LedNotchShape::Bar},
+                       {tr("Diamond"), LedNotchShape::Diamond},             {tr("Triangle"), LedNotchShape::Triangle},
+                       {tr("Pentagon"), LedNotchShape::Pentagon},           {tr("Hexagon"), LedNotchShape::Hexagon},
+                       {tr("Octagon"), LedNotchShape::Octagon},             {tr("Star"), LedNotchShape::Star}}),
+              notch);
+    showRowIf(cl, addColor(cl, tr("Notch colour"), &led.notchColor), notch);
+    addCheck(cl, tr("Glow when lit"), &led.glow);
+    showRowIf(cl, addNumber(cl, tr("Glow intensity"), &led.glowIntensity, 0, 100, tr(" %")), [&led] { return led.glow; });
+    showRowIf(cl, addNumber(cl, tr("Glow size"), &led.glowSize, 0, 60, tr(" px"), 1), [&led] { return led.glow; });
+    showSectionIf(cl, [this, fader] { return fader() && !m_settings.art.enabled; });
+
+    QFormLayout* t = addSection(tr("Track Ticks"));
     addInt(t, tr("Count"), &fs.tickCount, 1, 101);
-    addNumber(t, tr("Length"), &fs.tickLength, 1, 60, tr(" px"), 1);
-    addNumber(t, tr("Gap"), &fs.tickGap, 0, 60, tr(" px"), 1);
+    addCheck(t, tr("Show tick lines"), &fs.ticks);
+    auto lines = [&fs] { return fs.ticks; };
+    showRowIf(t, addNumber(t, tr("Length"), &fs.tickLength, 1, 60, tr(" px"), 1), lines);
+    showRowIf(t, addNumber(t, tr("Width"), &fs.tickWidth, 0.5, 10, tr(" px"), 1), lines);
+    showRowIf(t, addNumber(t, tr("Gap"), &fs.tickGap, 0, 60, tr(" px"), 1), lines);
+    QWidget* sides = addChoice<TickSides>(t, tr("Sides"), &fs.tickSides,
+                                          {{tr("Both sides"), TickSides::Both}, {tr("First side"), TickSides::First},
+                                           {tr("Second side"), TickSides::Second}});
+    showRowIf(t, sides, lines);
     addColor(t, tr("Color"), &fs.tickColor);
+    addCheck(t, tr("Light up ticks with the value"), &fs.tickLightUp);
+    auto lit = [&fs] { return fs.tickLightUp; };
+    showRowIf(t, addCheck(t, tr("Only the tick at the value"), &fs.tickNearestOnly), lit);
+    showRowIf(t, addColor(t, tr("Off color"), &fs.tickOffColor), lit);
+    showRowIf(t, addNumber(t, tr("Off opacity"), &fs.tickOffOpacity, 0, 100, tr(" %")), lit);
+    showRowIf(t, addCheck(t, tr("Glow on lit ticks"), &fs.tickGlow), lit);
+    addCheck(t, tr("Use individual tick colours"), &fs.tickColorsEnabled);
+    auto* perTick = new QPushButton(tr("Individual Tick Colours…"));
+    perTick->setToolTip(tr("Open a window to give every tick its own colour"));
+    t->addRow(QString(), perTick);
+    connect(perTick, &QPushButton::clicked, this, [this] {
+        const FaderSettings& ff = m_settings.fader;
+        TickColorsDialog::Spec spec;
+        spec.title = tr("Individual Tick Colours");
+        spec.count = ff.tickCount;
+        spec.color = ff.tickColor;
+        spec.colors = ff.tickColors;
+        spec.offColor = ff.tickOffColor;
+        spec.offColors = ff.tickOffColors;
+        spec.whereHeader = tr("Label");
+        spec.where = [ff](int i) { return ff.labelAt(i, std::max(1, ff.tickCount)); };
+        auto* dlg = new TickColorsDialog(spec, this);
+        dlg->setAttribute(Qt::WA_DeleteOnClose);
+        connect(dlg, &TickColorsDialog::colorsChanged, this,
+                [this](const QVector<QColor>& colors, const QVector<QColor>& offColors) {
+            m_settings.fader.tickColors = colors;
+            m_settings.fader.tickOffColors = offColors;
+            m_settings.fader.tickColorsEnabled = true; // using the window turns the option on
+            syncAll();
+            onEdited();
+        });
+        dlg->show();
+    });
     showSectionIf(t, fader);
+
+    QFormLayout* lb = addSection(tr("Tick Labels"));
+    addChoice<FaderLabels>(lb, tr("Labels"), &fs.labels,
+                           {{tr("None"), FaderLabels::None}, {tr("At every tick"), FaderLabels::EachTick},
+                            {tr("At each end"), FaderLabels::Ends}});
+    auto labelled = [&fs] { return fs.labels != FaderLabels::None; };
+    QWidget* lside = addChoice<TickSides>(lb, tr("Side"), &fs.labelSide,
+                                          {{tr("First side"), TickSides::First}, {tr("Second side"), TickSides::Second}});
+    showRowIf(lb, lside, labelled);
+    showRowIf(lb, addNumber(lb, tr("Numbers from"), &fs.labelFrom, -1e6, 1e6, QString(), 2), labelled);
+    showRowIf(lb, addNumber(lb, tr("Numbers to"), &fs.labelTo, -1e6, 1e6, QString(), 2), labelled);
+    showRowIf(lb, addInt(lb, tr("Decimal places"), &fs.labelDecimals, 0, 6), labelled);
+    showRowIf(lb, addNumber(lb, tr("Text size"), &fs.labelSize, 4, 200, tr(" px"), 1), labelled);
+    showRowIf(lb, addColor(lb, tr("Colour"), &fs.labelColor), labelled);
+    showRowIf(lb, addCheck(lb, tr("Bold"), &fs.labelBold), labelled);
+    showRowIf(lb, addNumber(lb, tr("Gap"), &fs.labelGap, 0, 100, tr(" px"), 1), labelled);
+    showRowIf(lb, addCheck(lb, tr("In the tick colours"), &fs.labelTickColors), labelled);
+    auto* editLabels = new QPushButton(tr("Edit Labels…"));
+    editLabels->setToolTip(tr("Type each label; leave one empty for its number"));
+    lb->addRow(QString(), editLabels);
+    showRowIf(lb, editLabels, labelled);
+    connect(editLabels, &QPushButton::clicked, this, [this] { editTickLabels(false); });
+    auto* lbNote = new QLabel(tr("Labels sit at the tick positions, so they work with the tick lines turned off "
+                                 "(Track Ticks > Show tick lines). The tick count sets how many there are."));
+    lbNote->setWordWrap(true);
+    lbNote->setStyleSheet(QStringLiteral("color: palette(placeholder-text);"));
+    lb->addRow(lbNote);
+    showRowIf(lb, lbNote, labelled);
+    showSectionIf(lb, fader);
+
+    // Side names follow the orientation.
+    m_visibility.push_back([vertical, sides, lside] {
+        const bool v = vertical();
+        if (auto* c = qobject_cast<QComboBox*>(sides)) {
+            c->setItemText(0, v ? tr("Both sides") : tr("Above and below"));
+            c->setItemText(1, v ? tr("Left only") : tr("Above only"));
+            c->setItemText(2, v ? tr("Right only") : tr("Below only"));
+        }
+        if (auto* c = qobject_cast<QComboBox*>(lside)) {
+            c->setItemText(0, v ? tr("Left") : tr("Above"));
+            c->setItemText(1, v ? tr("Right") : tr("Below"));
+        }
+    });
+}
+
+void ControlPanel::editTickLabels(bool knob)
+{
+    // One line per label, applied as you type. An empty line shows its number.
+    auto* dlg = new QDialog(this);
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    dlg->setWindowTitle(tr("Tick Labels"));
+    auto* root = new QVBoxLayout(dlg);
+    auto* scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    auto* rows = new QWidget;
+    auto* form = new QFormLayout(rows);
+    scroll->setWidget(rows);
+    root->addWidget(scroll, 1);
+
+    // The knob's or the fader's labels (the same fields on both).
+    auto edit = [this, knob](auto fn) {
+        if (knob)
+            fn(m_settings.knob);
+        else
+            fn(m_settings.fader);
+    };
+    edit([&](auto& ff) {
+        const bool ends = ff.labels == FaderLabels::Ends;
+        const int n = ends ? 2 : std::max(1, ff.tickCount);
+        auto blank = ff; // for the numbers shown when a line is empty
+        blank.tickLabels.clear();
+        blank.startLabel.clear();
+        blank.endLabel.clear();
+        for (int i = 0; i < n; ++i) {
+            auto* line = new QLineEdit;
+            line->setPlaceholderText(blank.labelAt(i, n));
+            if (ends)
+                line->setText(i == 0 ? ff.startLabel : ff.endLabel);
+            else if (i < ff.tickLabels.size())
+                line->setText(ff.tickLabels[i]);
+            const QString name = ends ? (i == 0 ? tr("Start") : tr("End")) : tr("Tick %1").arg(i + 1);
+            form->addRow(name, line);
+            connect(line, &QLineEdit::textEdited, this, [this, edit, i, ends](const QString& text) {
+                edit([&](auto& f) {
+                    if (ends) {
+                        (i == 0 ? f.startLabel : f.endLabel) = text;
+                    } else {
+                        if (f.tickLabels.size() <= i)
+                            f.tickLabels.resize(i + 1);
+                        f.tickLabels[i] = text;
+                    }
+                });
+                onEdited();
+            });
+        }
+        dlg->resize(340, std::min(520, 120 + 32 * n));
+    });
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close);
+    connect(buttons, &QDialogButtonBox::rejected, dlg, &QDialog::accept);
+    root->addWidget(buttons);
+    dlg->show();
 }
 
 void ControlPanel::buildMeter()

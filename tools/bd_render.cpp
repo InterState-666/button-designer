@@ -6,23 +6,21 @@
 //     Writes one sprite sheet per label, all with the same frame size.
 //
 // Options: --scale N (1-4), --layout horizontal|vertical|grid, --columns N,
-//          --frames N (turns animation on), --json (also write frame data), --text "Label",
+//          --frames N (turns animation on), --text "Label",
 //          --scales 1,2 (one sheet per scale: stem.png, stem@2x.png),
-//          --skin (also write skin.json and all loader code beside the sheets)
-#include "core/Skin.h"
+//          --svg (a vector stem.svg instead of PNGs)
 #include "core/SpriteSheet.h"
+#include "core/SvgExport.h"
 
 #include <QCommandLineParser>
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
-#include <QJsonDocument>
-#include <QSaveFile>
 #include <cstdio>
 
 namespace {
 
-bool write(const bd::SpriteSheet& sheet, const QString& stem, bool json)
+bool write(const bd::SpriteSheet& sheet, const QString& stem)
 {
     if (!sheet.image.save(stem + ".png")) {
         std::fprintf(stderr, "Cannot write %s.png\n", qPrintable(stem));
@@ -30,15 +28,6 @@ bool write(const bd::SpriteSheet& sheet, const QString& stem, bool json)
     }
     std::printf("%s.png  (%dx%d, %d frames)\n", qPrintable(stem), sheet.image.width(), sheet.image.height(),
                 sheet.meta.value("frameCount").toInt());
-    if (json) {
-        QJsonObject meta = sheet.meta;
-        meta["image"] = QFileInfo(stem + ".png").fileName();
-        QSaveFile f(stem + ".json");
-        if (!f.open(QIODevice::WriteOnly) || f.write(QJsonDocument(meta).toJson()) < 0 || !f.commit()) {
-            std::fprintf(stderr, "Cannot write %s.json\n", qPrintable(stem));
-            return false;
-        }
-    }
     return true;
 }
 
@@ -55,12 +44,11 @@ int main(int argc, char* argv[])
     QCommandLineOption layoutOpt("layout", "horizontal, vertical or grid.", "name", "horizontal");
     QCommandLineOption colsOpt("columns", "Grid columns (0 = automatic).", "N", "0");
     QCommandLineOption framesOpt("frames", "Animate with N frames.", "N");
-    QCommandLineOption jsonOpt("json", "Also write frame data JSON.");
     QCommandLineOption textOpt("text", "Override the label.", "text");
     QCommandLineOption batchOpt("batch", "Semicolon-separated labels: one sprite sheet each.", "labels");
     QCommandLineOption scalesOpt("scales", "Comma-separated scales, e.g. 1,2.", "list");
-    QCommandLineOption skinOpt("skin", "Also write skin.json and loader code.");
-    parser.addOptions({scaleOpt, layoutOpt, colsOpt, framesOpt, jsonOpt, textOpt, batchOpt, scalesOpt, skinOpt});
+    QCommandLineOption svgOpt("svg", "Write a vector .svg sheet instead of PNGs.");
+    parser.addOptions({scaleOpt, layoutOpt, colsOpt, framesOpt, textOpt, batchOpt, scalesOpt, svgOpt});
     parser.process(app);
 
     const QStringList pos = parser.positionalArguments();
@@ -85,7 +73,6 @@ int main(int argc, char* argv[])
              : layout == "grid"     ? bd::SheetLayout::Grid
                                     : bd::SheetLayout::Horizontal;
     o.columns = parser.value(colsOpt).toInt();
-    const bool json = parser.isSet(jsonOpt);
 
     QList<int> scales;
     if (parser.isSet(scalesOpt)) {
@@ -113,32 +100,22 @@ int main(int argc, char* argv[])
         return 1;
     }
 
-    QVector<bd::SkinControl> skin;
     for (const auto& [label, stem] : jobs) {
-        bd::SkinControl sc;
-        sc.id = QFileInfo(stem).fileName();
-        sc.label = label;
-        sc.design = design;
+        if (parser.isSet(svgOpt)) {
+            QString error;
+            if (!bd::writeSvgSheet(bd::buildFrames(design, label.isNull() ? nullptr : &label), o, stem + ".svg", &error)) {
+                std::fprintf(stderr, "%s\n", qPrintable(error));
+                return 1;
+            }
+            std::printf("%s.svg\n", qPrintable(stem));
+            continue;
+        }
         for (int k : scales) {
             o.scale = k;
             const QString out = stem + (k > 1 ? QStringLiteral("@%1x").arg(k) : QString());
             const bd::SpriteSheet sheet = bd::renderSheet(design, o, label.isNull() ? nullptr : &label);
-            if (!write(sheet, out, json))
+            if (!write(sheet, out))
                 return 1;
-            sc.images.push_back({k, QFileInfo(out + ".png").fileName(), sheet.meta});
-        }
-        skin.push_back(sc);
-    }
-    if (parser.isSet(skinOpt)) {
-        QStringList errors;
-        const QStringList files = bd::writeSkinFiles(dir, skin,
-            {bd::LoaderKind::Juce, bd::LoaderKind::Css, bd::LoaderKind::IPlug2, bd::LoaderKind::Hise, bd::LoaderKind::React},
-            &errors);
-        for (const QString& f : files)
-            std::printf("%s\n", qPrintable(f));
-        if (!errors.isEmpty()) {
-            std::fprintf(stderr, "Cannot write %s\n", qPrintable(errors.join(", ")));
-            return 1;
         }
     }
     return 0;

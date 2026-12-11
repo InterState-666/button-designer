@@ -35,23 +35,19 @@ QSizeF largestFrame(const Design& design, const QStringList& labels)
     return size;
 }
 
-SpriteSheet renderSheet(const QVector<Frame>& frames, const SheetOptions& o)
+SheetGrid sheetGrid(const QVector<Frame>& frames, const SheetOptions& o)
 {
-    SpriteSheet out;
-    if (frames.isEmpty())
-        return out;
-
-    // Every frame shares one size so the sheet is a regular grid.
-    const QSizeF logical = largestFrame(frames).expandedTo(o.frameSize);
-    const QSize fs(int(std::ceil(logical.width() * o.scale)), int(std::ceil(logical.height() * o.scale)));
-    const int gap = int(std::lround(o.gap * o.scale));
-
-    // Cell (column, row) for every frame.
+    SheetGrid grid;
     const int count = frames.size();
+    if (count == 0)
+        return grid;
+    // Every frame shares one size so the sheet is a regular grid.
+    grid.frame = largestFrame(frames).expandedTo(o.frameSize);
     int groups = 1;
     for (const Frame& f : frames)
         groups = std::max(groups, f.group + 1);
-    QVector<QPoint> cells(count);
+    QVector<QPoint>& cells = grid.cells;
+    cells.resize(count);
     int cols = 1, rows = 1;
     if (o.layout == SheetLayout::Grid) {
         cols = o.columns > 0 ? std::min(o.columns, count) : int(std::ceil(std::sqrt(double(count))));
@@ -78,6 +74,24 @@ SpriteSheet renderSheet(const QVector<Frame>& frames, const SheetOptions& o)
             rows = o.layout == SheetLayout::Horizontal ? 1 : groups;
         }
     }
+    grid.columns = cols;
+    grid.rows = rows;
+    return grid;
+}
+
+SpriteSheet renderSheet(const QVector<Frame>& frames, const SheetOptions& o)
+{
+    SpriteSheet out;
+    if (frames.isEmpty())
+        return out;
+
+    const SheetGrid grid = sheetGrid(frames, o);
+    const QSizeF logical = grid.frame;
+    const QSize fs(int(std::ceil(logical.width() * o.scale)), int(std::ceil(logical.height() * o.scale)));
+    const int gap = int(std::lround(o.gap * o.scale));
+    const int count = frames.size();
+    const QVector<QPoint>& cells = grid.cells;
+    const int cols = grid.columns, rows = grid.rows;
 
     out.image = QImage(QSize(cols * fs.width() + (cols - 1) * gap, rows * fs.height() + (rows - 1) * gap),
                        QImage::Format_ARGB32_Premultiplied);

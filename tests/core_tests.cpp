@@ -1,7 +1,9 @@
 // Checks the non-AI core: SVG path parsing and style/design JSON round trips.
 #include "core/ButtonRenderer.h"
+#include "core/Controls.h"
 #include "core/Design.h"
 #include "core/Selection.h"
+#include "core/SvgExport.h"
 #include "core/Trace.h"
 
 #include <QPainter>
@@ -9,6 +11,7 @@
 #include <QTemporaryDir>
 #include "core/SvgPath.h"
 
+#include <QFile>
 #include <QGuiApplication>
 #include <QJsonObject>
 #include <cstdio>
@@ -51,6 +54,48 @@ int main(int argc, char** argv)
     CHECK(r.controls.knob.gripCount == 12 && !r.controls.knob.rotateBody);
     CHECK(r.controls.art.gloss && r.controls.art.glossType == 1);
     CHECK(r.animation.frames == 128);
+
+    {   // Slider ticks, cap indicator, cap colours, cap light and labels survive a round trip.
+        ControlSettings c;
+        FaderSettings& f = c.fader;
+        f.tickSides = TickSides::First;
+        f.tickWidth = 2.5;
+        f.tickColorsEnabled = true;
+        f.tickColors = {QColor("#ff0000"), QColor("#00ff00")};
+        f.tickLightUp = f.tickGlow = true;
+        f.capPointer = PointerType::Triangle;
+        f.capPointerLength = 55;
+        f.capStepColors = f.capStepBlend = true;
+        f.capColors = {QColor("#123456")};
+        f.capLed.enabled = true;
+        f.capLed.shape = LedShape::Hexagon;
+        f.capLed.notchColor = QColor("#334455");
+        f.capLedMode = CapLedMode::TickColor;
+        f.labels = FaderLabels::Ends;
+        f.startLabel = "Min";
+        f.labelTo = 100;
+        f.labelSide = TickSides::First;
+        f.tickLabels = {"a", "", "c"};
+        const ControlSettings r = ControlSettings::fromJson(c.toJson());
+        const FaderSettings& g = r.fader;
+        CHECK(g.tickSides == TickSides::First && g.tickWidth == 2.5 && g.tickColorsEnabled);
+        CHECK(g.tickColors.size() == 2 && g.tickColors[1] == QColor("#00ff00") && g.tickLightUp && g.tickGlow);
+        CHECK(g.capPointer == PointerType::Triangle && g.capPointerLength == 55);
+        CHECK(g.capStepColors && g.capStepBlend && g.capColors.value(0) == QColor("#123456"));
+        CHECK(g.capLed.enabled && g.capLed.shape == LedShape::Hexagon && g.capLed.notchColor == QColor("#334455"));
+        CHECK(g.capLedMode == CapLedMode::TickColor && g.labels == FaderLabels::Ends && g.labelSide == TickSides::First);
+        CHECK(g.labelAt(0, 2) == "Min" && g.labelAt(1, 2) == "100" && g.tickLabels.size() == 3);
+        // Older files: no indicator choice, only whether the cap line is drawn.
+        QJsonObject o = c.toJson();
+        QJsonObject fo = o.value("fader").toObject();
+        fo.remove("capPointer");
+        fo["capLine"] = false;
+        o["fader"] = fo;
+        CHECK(ControlSettings::fromJson(o).fader.capPointer == PointerType::None);
+        FaderSettings lit;
+        lit.tickLightUp = true;
+        CHECK(lit.tickLit(0, 11, 0.0) && !lit.tickLit(6, 11, 0.5) && lit.tickLit(5, 11, 0.5));
+    }
 
     {   // LED notch shapes survive a round trip; an LED too big for its button is drawn smaller.
         Design n;
@@ -489,6 +534,45 @@ int main(int argc, char** argv)
         for (const QPoint& pt : edges.path(a, b)) loop << QPointF(pt);
     const QRect lb = sel::bounds(sel::polygonMask(img.size(), loop));
     CHECK(std::abs(lb.left() - 5) <= 1 && std::abs(lb.right() - 14) <= 1 && std::abs(lb.top() - 5) <= 1 && std::abs(lb.bottom() - 14) <= 1);
+
+    // Knob tick labels survive saving and loading, and labels without tick lines widen the canvas.
+    {
+        ControlSettings cs;
+        cs.knob.labels = FaderLabels::EachTick;
+        cs.knob.ticks = false;
+        cs.knob.tickLabels = {QStringLiteral("lo"), QString(), QStringLiteral("hi")};
+        cs.knob.labelTickColors = true;
+        const ControlSettings back = ControlSettings::fromJson(cs.toJson());
+        CHECK(back.knob.labels == FaderLabels::EachTick && !back.knob.ticks);
+        CHECK(back.knob.tickLabels == cs.knob.tickLabels && back.knob.labelTickColors);
+        CHECK(back.knob.labelAt(0, 11) == QLatin1String("lo") && back.knob.labelAt(1, 11) == QLatin1String("1"));
+        ButtonStyle st;
+        ControlSettings plain = cs;
+        plain.knob.labels = FaderLabels::None;
+        CHECK(controlCanvas(ControlKind::Knob, st, cs).width() > controlCanvas(ControlKind::Knob, st, plain).width());
+    }
+
+    // Vector SVG sheet: a plain button is all shapes (clips flattened, no embedded images),
+    // two frames side by side.
+    {
+        QTemporaryDir tmp;
+        Design d;
+        d.start.text.text = QStringLiteral("Go");
+        d.start.border.enabled = true;
+        d.start.gloss.enabled = true;
+        d.end = d.start;
+        const QVector<Frame> frames = buildFrames(d);
+        const QString file = tmp.filePath("sheet.svg");
+        CHECK(writeSvgSheet(frames, SheetOptions{}, file));
+        QFile f(file);
+        CHECK(f.open(QIODevice::ReadOnly));
+        const QString svg = QString::fromUtf8(f.readAll());
+        CHECK(svg.contains(QLatin1String("<path")));
+        CHECK(!svg.contains(QLatin1String("<image")));
+        CHECK(!svg.contains(QLatin1String("clipPath")));
+        const SheetGrid grid = sheetGrid(frames, SheetOptions{});
+        CHECK(grid.columns == frames.size() && grid.rows == 1);
+    }
 
     std::printf(failures ? "%d failure(s)\n" : "All core tests passed\n", failures);
     return failures ? 1 : 0;

@@ -68,13 +68,6 @@ bool writeFrames(QWidget* parent, const QVector<QImage>& frames, SheetOptionsWid
         const QString base = path + (k > 1 ? QStringLiteral("@%1x").arg(k) : QString());
         if (!s.image.save(base + ".png"))
             errors << base + ".png";
-        if (sheet->writeJson()) {
-            QJsonObject meta = s.meta;
-            meta["image"] = QFileInfo(base + ".png").fileName();
-            QSaveFile f(base + ".json");
-            if (!f.open(QIODevice::WriteOnly) || f.write(QJsonDocument(meta).toJson()) < 0 || !f.commit())
-                errors << base + ".json";
-        }
     }
     sheet->saveSettings();
     settings.setValue("lastExportDir", QFileInfo(path).absolutePath());

@@ -216,24 +216,54 @@ QJsonObject ButtonStyle::toJson() const
                                  {"offsetX", transform.offsetX},
                                  {"offsetY", transform.offsetY},
                                  {"opacity", transform.opacity}};
-    o["led"] = QJsonObject{{"enabled", led.enabled},
-                           {"shape", enumStr(kLedShapes, led.shape)},
-                           {"position", enumStr(kLedPositions, led.position)},
-                           {"width", led.width},
-                           {"height", led.height},
-                           {"spacing", led.spacing},
-                           {"radius", led.radius},
-                           {"onColor", colorStr(led.onColor)},
-                           {"offColor", colorStr(led.offColor)},
-                           {"notch", led.notch},
-                           {"notchSize", led.notchSize},
-                           {"notchShape", enumStr(kLedNotchShapes, led.notchShape)},
-                           {"glow", led.glow},
-                           {"glowIntensity", led.glowIntensity},
-                           {"glowSize", led.glowSize},
-                           {"litWhenPressed", led.litWhenPressed},
-                           {"level", led.level}};
+    o["led"] = ledToJson(led);
     return o;
+}
+
+QJsonObject ledToJson(const LedStyle& led)
+{
+    return QJsonObject{{"enabled", led.enabled},
+                       {"shape", enumStr(kLedShapes, led.shape)},
+                       {"position", enumStr(kLedPositions, led.position)},
+                       {"width", led.width},
+                       {"height", led.height},
+                       {"spacing", led.spacing},
+                       {"radius", led.radius},
+                       {"onColor", colorStr(led.onColor)},
+                       {"offColor", colorStr(led.offColor)},
+                       {"notch", led.notch},
+                       {"notchSize", led.notchSize},
+                       {"notchShape", enumStr(kLedNotchShapes, led.notchShape)},
+                       {"notchColor", colorStr(led.notchColor)},
+                       {"glow", led.glow},
+                       {"glowIntensity", led.glowIntensity},
+                       {"glowSize", led.glowSize},
+                       {"litWhenPressed", led.litWhenPressed},
+                       {"level", led.level}};
+}
+
+LedStyle ledFromJson(const QJsonObject& l, const LedStyle& d)
+{
+    LedStyle led;
+    led.enabled = readBool(l, "enabled", d.enabled);
+    led.shape = readEnum(l, "shape", kLedShapes, d.shape);
+    led.position = readEnum(l, "position", kLedPositions, d.position);
+    led.width = readNum(l, "width", d.width);
+    led.height = readNum(l, "height", d.height);
+    led.spacing = readNum(l, "spacing", d.spacing);
+    led.radius = readNum(l, "radius", d.radius);
+    led.onColor = readColor(l, "onColor", d.onColor);
+    led.offColor = readColor(l, "offColor", d.offColor);
+    led.notch = readBool(l, "notch", d.notch);
+    led.notchSize = readNum(l, "notchSize", d.notchSize);
+    led.notchShape = readEnum(l, "notchShape", kLedNotchShapes, d.notchShape);
+    led.notchColor = readColor(l, "notchColor", d.notchColor);
+    led.glow = readBool(l, "glow", d.glow);
+    led.glowIntensity = readNum(l, "glowIntensity", d.glowIntensity);
+    led.glowSize = readNum(l, "glowSize", d.glowSize);
+    led.litWhenPressed = readBool(l, "litWhenPressed", d.litWhenPressed);
+    led.level = readNum(l, "level", d.level);
+    return led;
 }
 
 ButtonStyle ButtonStyle::fromJson(const QJsonObject& o)
@@ -341,24 +371,7 @@ ButtonStyle ButtonStyle::fromJson(const QJsonObject& o)
     s.transform.offsetY = readNum(tr, "offsetY", d.transform.offsetY);
     s.transform.opacity = readNum(tr, "opacity", d.transform.opacity);
 
-    const QJsonObject l = sub(o, "led");
-    s.led.enabled = readBool(l, "enabled", d.led.enabled);
-    s.led.shape = readEnum(l, "shape", kLedShapes, d.led.shape);
-    s.led.position = readEnum(l, "position", kLedPositions, d.led.position);
-    s.led.width = readNum(l, "width", d.led.width);
-    s.led.height = readNum(l, "height", d.led.height);
-    s.led.spacing = readNum(l, "spacing", d.led.spacing);
-    s.led.radius = readNum(l, "radius", d.led.radius);
-    s.led.onColor = readColor(l, "onColor", d.led.onColor);
-    s.led.offColor = readColor(l, "offColor", d.led.offColor);
-    s.led.notch = readBool(l, "notch", d.led.notch);
-    s.led.notchSize = readNum(l, "notchSize", d.led.notchSize);
-    s.led.notchShape = readEnum(l, "notchShape", kLedNotchShapes, d.led.notchShape);
-    s.led.glow = readBool(l, "glow", d.led.glow);
-    s.led.glowIntensity = readNum(l, "glowIntensity", d.led.glowIntensity);
-    s.led.glowSize = readNum(l, "glowSize", d.led.glowSize);
-    s.led.litWhenPressed = readBool(l, "litWhenPressed", d.led.litWhenPressed);
-    s.led.level = readNum(l, "level", d.led.level);
+    s.led = ledFromJson(sub(o, "led"), d.led);
 
     return s;
 }

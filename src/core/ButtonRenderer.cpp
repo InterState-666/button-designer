@@ -3,6 +3,7 @@
 #include "core/ImageEffects.h"
 
 #include <QCache>
+#include <QFile>
 #include <QFileInfo>
 #include <QMutex>
 #include <QDateTime>
@@ -631,8 +632,12 @@ void drawLed(QPainter& p, const QImage& like, const QRectF& lamp, const LedStyle
         // The notch: darker at the top (in shadow), catching light at the bottom edge.
         const QRectF hole = ledHoleRect(lamp, led);
         QLinearGradient g(hole.topLeft(), hole.bottomLeft());
-        g.setColorAt(0, QColor(0, 0, 0, 170));
-        g.setColorAt(0.6, QColor(0, 0, 0, 110));
+        QColor shade = led.notchColor;
+        const qreal a = shade.alphaF();
+        shade.setAlphaF(float(a * 170 / 255.0));
+        g.setColorAt(0, shade);
+        shade.setAlphaF(float(a * 110 / 255.0));
+        g.setColorAt(0.6, shade);
         g.setColorAt(1, QColor(255, 255, 255, 70));
         p.fillPath(ledShapePath(hole, notchShapeOf(led), led.radius + bezel), g);
     }
@@ -874,6 +879,208 @@ QImage ButtonRenderer::render(const ButtonStyle& s, ButtonState state, qreal sca
     return out;
 }
 
+namespace {
+// The label, icon and LED, centred in the body. like is the raster canvas (for blurred
+// text shadows and LED glows); null paints vectors only.
+void paintContent(QPainter& p, const QImage* like, const ButtonStyle& s, const ButtonRenderer::Layout& l,
+                  const QRectF& br, QPointF centering, bool pressed, qreal scale)
+{
+    // 3. Content: LED, icon + text, centered in the body.
+    const TextBlock text = buildText(s.text);
+    const qreal iconSize = iconPixelSize(s);
+    const qreal spacing = (iconSize > 0 && !text.path.isEmpty()) ? s.icon.spacing : 0;
+    const QPointF center = contentCenter(br, s.shape);
+    QPointF origin(center.x() - l.content.width() / 2.0,
+                   center.y() - l.content.height() / 2.0);
+
+    if (s.led.enabled) {
+        const LedStyle led = ButtonRenderer::fittedLed(s);
+        const QSizeF lamp(std::max<qreal>(1, led.width), std::max<qreal>(1, led.height));
+        const QSizeF slot = ledSlot(led);
+        const qreal slotW = slot.width();
+        const qreal padX = (slot.width() - lamp.width()) / 2.0, padY = (slot.height() - lamp.height()) / 2.0;
+        const bool otherContent = iconSize > 0 || !text.path.isEmpty();
+        QRectF ledRect;
+        if (led.inside()) {
+            qreal x = origin.x();
+            if (led.position == LedPosition::InsideRight)
+                x = origin.x() + l.content.width() - slotW;
+            else if (otherContent)
+                origin.rx() += slotW + led.spacing;
+            // Kept inside the body even when the label is too wide for it.
+            const QSizeF k = fitFactor(s.shape.type);
+            const qreal edge = (s.border.enabled ? s.border.size : 0) + 1;
+            const qreal roomW = br.width() / k.width() - 2 * edge;
+            const qreal lo = center.x() - roomW / 2.0, hi = center.x() + roomW / 2.0 - slotW;
+            if (hi >= lo)
+                x = std::clamp(x, lo, hi);
+            ledRect = QRectF(QPointF(x + padX, center.y() - lamp.height() / 2.0), lamp);
+        } else {
+            // Outside: fixed on the panel, so it does not move when the button is pressed.
+            const QRectF rest = l.buttonRect.translated(centering);
+            const qreal y = led.position == LedPosition::Above
+                                ? rest.top() - std::max<qreal>(0, led.spacing) - padY - lamp.height()
+                                : rest.bottom() + std::max<qreal>(0, led.spacing) + padY;
+            ledRect = QRectF(QPointF(rest.center().x() - lamp.width() / 2.0, y), lamp);
+        }
+        qreal lit = std::clamp<qreal>(led.level, 0, 100) / 100.0;
+        if (pressed && led.litWhenPressed)
+            lit = 1.0;
+        if (like) {
+            drawLed(p, *like, ledRect, led, lit, scale);
+        } else {
+            LedStyle flat = led; // vector: no glow (it is a blur)
+            flat.glow = false;
+            drawLed(p, QImage(), ledRect, flat, lit, scale);
+        }
+    }
+
+    QPointF textPos = origin;
+    QRectF iconRect;
+    if (iconSize > 0) {
+        if (s.icon.position == IconPosition::Before) {
+            iconRect = QRectF(origin.x(), 0, iconSize, iconSize);
+            textPos.rx() += iconSize + spacing;
+        } else {
+            iconRect = QRectF(origin.x() + text.size.width() + spacing, 0, iconSize, iconSize);
+        }
+        iconRect.moveTop(center.y() - iconSize / 2.0);
+    }
+    textPos.setY(center.y() - text.size.height() / 2.0);
+
+    const QPainterPath glyphs = text.path.translated(textPos);
+    QPainterPath outline;
+    if (s.textOutline.enabled && s.textOutline.size > 0 && !glyphs.isEmpty()) {
+        QPainterPathStroker stroker;
+        stroker.setWidth(s.textOutline.size * 2);
+        stroker.setJoinStyle(Qt::RoundJoin);
+        stroker.setCapStyle(Qt::RoundCap);
+        outline = stroker.createStroke(glyphs);
+    }
+
+    QImage iconImg;
+    if (iconSize > 0 && !like) {
+        // Vector: the icon's own SVG, recoloured to the text colour.
+        QFile file(s.icon.svgPath);
+        if (file.open(QIODevice::ReadOnly)) {
+            QString svgText = QString::fromUtf8(file.readAll());
+            const QString col = s.text.color.name(QColor::HexRgb);
+            svgText.replace(QStringLiteral("currentColor"), col);
+            QSvgRenderer svg(svgText.toUtf8());
+            if (svg.isValid()) {
+                svg.setAspectRatioMode(Qt::KeepAspectRatio);
+                p.save();
+                p.setOpacity(p.opacity() * s.text.color.alphaF());
+                svg.render(&p, iconRect);
+                p.restore();
+            }
+        }
+    } else if (iconSize > 0) {
+        QSvgRenderer svg(s.icon.svgPath);
+        if (svg.isValid()) {
+            const int px = std::max(1, int(std::ceil(iconSize * scale)));
+            QImage raw(px, px, QImage::Format_ARGB32_Premultiplied);
+            raw.fill(Qt::transparent);
+            QPainter ip(&raw);
+            ip.setRenderHint(QPainter::Antialiasing);
+            svg.setAspectRatioMode(Qt::KeepAspectRatio);
+            svg.render(&ip, QRectF(0, 0, px, px));
+            ip.end();
+            iconImg = fx::tinted(raw, s.text.color);
+            iconImg.setDevicePixelRatio(scale);
+        }
+    }
+
+    // Text shadow: silhouette of everything in the content, tinted and blurred.
+    if (s.textShadow.enabled && like) {
+        QImage layer = blankLayer(*like);
+        {
+            QPainter lp(&layer);
+            lp.setRenderHint(QPainter::Antialiasing);
+            const QColor c = withOpacity(s.textShadow.color, s.textShadow.opacity);
+            const QPointF off(s.textShadow.offsetX, s.textShadow.offsetY);
+            if (!outline.isEmpty())
+                lp.fillPath(outline.translated(off), c);
+            lp.fillPath(glyphs.translated(off), c);
+            if (!iconImg.isNull())
+                lp.drawImage(iconRect.translated(off), fx::tinted(iconImg, c));
+        }
+        fx::gaussianBlur(layer, s.textShadow.blur / 2.0 * scale);
+        p.drawImage(QPointF(0, 0), layer);
+    }
+
+    if (!outline.isEmpty())
+        p.fillPath(outline, s.textOutline.color);
+    p.fillPath(glyphs, s.text.color);
+    if (!iconImg.isNull())
+        p.drawImage(iconRect, iconImg);
+
+}
+} // namespace
+
+void ButtonRenderer::paintVector(QPainter& p, const ButtonStyle& s, ButtonState state, QPointF bodyCentre,
+                                 int parts, qreal turn)
+{
+    const Layout l = baseLayout(s);
+    const QPointF restCentre = l.buttonRect.center();
+    p.save();
+    p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+    p.translate(bodyCentre - restCentre);
+    if (!s.transform.isIdentity())
+        p.setTransform(transformFor(s.transform, restCentre), true);
+    p.setOpacity(p.opacity() * std::clamp<qreal>(s.transform.opacity, 0, 100) / 100.0);
+
+    const bool pressed = state == ButtonState::Pressed;
+    const QRectF br = l.buttonRect.translated(0, pressed ? s.pressed.offset : 0);
+    const qreal radius = effectiveRadius(br, s.shape);
+    const QPainterPath bodyShape = buttonShape(br, s.shape);
+    QTransform turnT;
+    if (std::abs(turn) > 1e-9) {
+        const QPointF piv = contentCenter(br, s.shape);
+        turnT.translate(piv.x(), piv.y());
+        turnT.rotate(turn);
+        turnT.translate(-piv.x(), -piv.y());
+    }
+    const QPainterPath shape = turnT.map(bodyShape);
+    const bool turned = !turnT.isIdentity() &&
+                        !(s.shape.type == ShapeType::Ellipse && std::abs(br.width() - br.height()) < 0.01);
+
+    if (parts & Body) {
+        const bool image = s.fill.type == FillType::Image && QFileInfo::exists(s.fill.imagePath);
+        p.save();
+        p.setTransform(turnT, true);
+        p.setOpacity(p.opacity() * std::clamp<qreal>(s.fill.opacity, 0, 100) / 100.0);
+        if (!image)
+            p.fillPath(bodyShape, fillBrush(s.fill, br));
+        p.restore();
+        if (image) {
+            p.save();
+            p.setTransform(turnT, true);
+            drawImageFill(p, s.fill, br, bodyShape);
+            p.restore();
+        }
+    }
+    if (parts & Lighting) {
+        if (s.gloss.enabled)
+            drawGloss(p, s.gloss, turned ? shape.boundingRect() : br, radius, shape, turned);
+        if (s.shine.enabled)
+            drawShine(p, s.shine, turned ? shape.boundingRect() : br, shape);
+    }
+    if ((parts & Body) && s.border.enabled && s.border.size > 0) {
+        // The border sits inside the outline: the outline minus the outline pulled in.
+        p.fillPath(shape.subtracted(insetPath(shape, s.border.size)), s.border.color);
+    }
+    if (pressed && (parts & Body) && !qFuzzyIsNull(s.pressed.brightness)) {
+        // Pressed brightness as a dark or light veil over the body.
+        const qreal b = s.pressed.brightness / 100.0;
+        p.fillPath(shape, b < 0 ? QColor::fromRgbF(0, 0, 0, float(std::min<qreal>(1, -b)))
+                                : QColor::fromRgbF(1, 1, 1, float(std::min<qreal>(1, b) * 0.5)));
+    }
+    if (parts & Content)
+        paintContent(p, nullptr, s, l, br, QPointF(0, 0), pressed, 1.0);
+    p.restore();
+}
+
 QImage ButtonRenderer::renderBase(const ButtonStyle& s, ButtonState state, qreal scale, int parts, qreal turn,
                                   qreal pad)
 {
@@ -979,113 +1186,7 @@ QImage ButtonRenderer::renderBase(const ButtonStyle& s, ButtonState state, qreal
     }
 
     // 3. Content: LED, icon + text, centered in the body.
-    const TextBlock text = buildText(s.text);
-    const qreal iconSize = iconPixelSize(s);
-    const qreal spacing = (iconSize > 0 && !text.path.isEmpty()) ? s.icon.spacing : 0;
-    const QPointF center = contentCenter(br, s.shape);
-    QPointF origin(center.x() - l.content.width() / 2.0,
-                   center.y() - l.content.height() / 2.0);
-
-    if (s.led.enabled) {
-        const LedStyle led = fittedLed(s);
-        const QSizeF lamp(std::max<qreal>(1, led.width), std::max<qreal>(1, led.height));
-        const QSizeF slot = ledSlot(led);
-        const qreal slotW = slot.width();
-        const qreal padX = (slot.width() - lamp.width()) / 2.0, padY = (slot.height() - lamp.height()) / 2.0;
-        const bool otherContent = iconSize > 0 || !text.path.isEmpty();
-        QRectF ledRect;
-        if (led.inside()) {
-            qreal x = origin.x();
-            if (led.position == LedPosition::InsideRight)
-                x = origin.x() + l.content.width() - slotW;
-            else if (otherContent)
-                origin.rx() += slotW + led.spacing;
-            // Kept inside the body even when the label is too wide for it.
-            const QSizeF k = fitFactor(s.shape.type);
-            const qreal edge = (s.border.enabled ? s.border.size : 0) + 1;
-            const qreal roomW = br.width() / k.width() - 2 * edge;
-            const qreal lo = center.x() - roomW / 2.0, hi = center.x() + roomW / 2.0 - slotW;
-            if (hi >= lo)
-                x = std::clamp(x, lo, hi);
-            ledRect = QRectF(QPointF(x + padX, center.y() - lamp.height() / 2.0), lamp);
-        } else {
-            // Outside: fixed on the panel, so it does not move when the button is pressed.
-            const QRectF rest = l.buttonRect.translated(centering);
-            const qreal y = led.position == LedPosition::Above
-                                ? rest.top() - std::max<qreal>(0, led.spacing) - padY - lamp.height()
-                                : rest.bottom() + std::max<qreal>(0, led.spacing) + padY;
-            ledRect = QRectF(QPointF(rest.center().x() - lamp.width() / 2.0, y), lamp);
-        }
-        qreal lit = std::clamp<qreal>(led.level, 0, 100) / 100.0;
-        if (pressed && led.litWhenPressed)
-            lit = 1.0;
-        drawLed(p, out, ledRect, led, lit, scale);
-    }
-
-    QPointF textPos = origin;
-    QRectF iconRect;
-    if (iconSize > 0) {
-        if (s.icon.position == IconPosition::Before) {
-            iconRect = QRectF(origin.x(), 0, iconSize, iconSize);
-            textPos.rx() += iconSize + spacing;
-        } else {
-            iconRect = QRectF(origin.x() + text.size.width() + spacing, 0, iconSize, iconSize);
-        }
-        iconRect.moveTop(center.y() - iconSize / 2.0);
-    }
-    textPos.setY(center.y() - text.size.height() / 2.0);
-
-    const QPainterPath glyphs = text.path.translated(textPos);
-    QPainterPath outline;
-    if (s.textOutline.enabled && s.textOutline.size > 0 && !glyphs.isEmpty()) {
-        QPainterPathStroker stroker;
-        stroker.setWidth(s.textOutline.size * 2);
-        stroker.setJoinStyle(Qt::RoundJoin);
-        stroker.setCapStyle(Qt::RoundCap);
-        outline = stroker.createStroke(glyphs);
-    }
-
-    QImage iconImg;
-    if (iconSize > 0) {
-        QSvgRenderer svg(s.icon.svgPath);
-        if (svg.isValid()) {
-            const int px = std::max(1, int(std::ceil(iconSize * scale)));
-            QImage raw(px, px, QImage::Format_ARGB32_Premultiplied);
-            raw.fill(Qt::transparent);
-            QPainter ip(&raw);
-            ip.setRenderHint(QPainter::Antialiasing);
-            svg.setAspectRatioMode(Qt::KeepAspectRatio);
-            svg.render(&ip, QRectF(0, 0, px, px));
-            ip.end();
-            iconImg = fx::tinted(raw, s.text.color);
-            iconImg.setDevicePixelRatio(scale);
-        }
-    }
-
-    // Text shadow: silhouette of everything in the content, tinted and blurred.
-    if (s.textShadow.enabled) {
-        QImage layer = blankLayer(out);
-        {
-            QPainter lp(&layer);
-            lp.setRenderHint(QPainter::Antialiasing);
-            const QColor c = withOpacity(s.textShadow.color, s.textShadow.opacity);
-            const QPointF off(s.textShadow.offsetX, s.textShadow.offsetY);
-            if (!outline.isEmpty())
-                lp.fillPath(outline.translated(off), c);
-            lp.fillPath(glyphs.translated(off), c);
-            if (!iconImg.isNull())
-                lp.drawImage(iconRect.translated(off), fx::tinted(iconImg, c));
-        }
-        fx::gaussianBlur(layer, s.textShadow.blur / 2.0 * scale);
-        p.drawImage(QPointF(0, 0), layer);
-    }
-
-    if (!outline.isEmpty())
-        p.fillPath(outline, s.textOutline.color);
-    p.fillPath(glyphs, s.text.color);
-    if (!iconImg.isNull())
-        p.drawImage(iconRect, iconImg);
-
+    paintContent(p, &out, s, l, br, centering, pressed, scale);
     p.end();
     return out;
 }
