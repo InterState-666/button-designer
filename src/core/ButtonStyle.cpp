@@ -90,6 +90,7 @@ constexpr EnumName<LedPosition> kLedPositions[] = {
     {LedPosition::InsideLeft, "inside-left"}, {LedPosition::InsideRight, "inside-right"},
     {LedPosition::Above, "above"},            {LedPosition::Below, "below"},
     {LedPosition::InsideTop, "inside-top"},   {LedPosition::InsideBottom, "inside-bottom"},
+    {LedPosition::Centre, "centre"},
 };
 constexpr EnumName<IconPosition> kIconPositions[] = {
     {IconPosition::Before, "before"}, {IconPosition::After, "after"},

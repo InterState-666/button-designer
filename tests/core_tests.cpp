@@ -578,40 +578,47 @@ int main(int argc, char** argv)
             same = same && frameCanvas(f) == size;
         CHECK(same);
         CHECK(renderFrame(frames[2], 2.0).size() == QSize(int(std::ceil(size.width() * 2)), int(std::ceil(size.height() * 2))));
-        // Only the selected button's LED is lit.
+        // LEDs come from the styles: the selected button's from End, the others' from Start.
         const StripSettings& st = d.controls.strip;
-        CHECK(stripButtonStyle(d.start, d.end, st, 1, true).led.level == 100);
-        CHECK(stripButtonStyle(d.start, d.end, st, 0, false).led.level == 0);
+        {
+            ButtonStyle lit = d.end, unlit = d.start;
+            lit.led.level = 100;
+            unlit.led.level = 0;
+            CHECK(stripButtonStyle(unlit, lit, st, 1, true).led.level == 100);
+            CHECK(stripButtonStyle(unlit, lit, st, 0, false).led.level == 0);
+        }
         CHECK(stripButtonStyle(d.start, d.end, st, 1, false).text.text == QLatin1String("2"));
-        // No labels, and the LED in the centre of each button.
+        // No labels.
         StripSettings bare = st;
         bare.labelPlace = StripLabelPlace::None;
         CHECK(stripButtonStyle(d.start, d.end, bare, 0, false).text.text.isEmpty());
-        StripSettings mid = st;
-        mid.ledCentre = true;
-        const ButtonStyle centred = stripButtonStyle(d.start, d.end, mid, 0, true);
-        CHECK(centred.text.text.isEmpty() && centred.led.inside());
-        ControlSettings midCs;
-        midCs.strip = mid;
-        midCs.strip.labelPlace = StripLabelPlace::None;
-        const ControlSettings midBack = ControlSettings::fromJson(midCs.toJson());
-        CHECK(midBack.strip.ledCentre && midBack.strip.labelPlace == StripLabelPlace::None);
+        // An older strip file (with its own LED settings) keeps its look in the styles.
+        {
+            QJsonObject old = d.toJson();
+            QJsonObject ctl = old.value("controls").toObject();
+            QJsonObject so = ctl.value("strip").toObject();
+            so.remove("ledFromStyle");
+            so.insert("ledCentre", true);
+            ctl.insert("strip", so);
+            old.insert("controls", ctl);
+            const Design conv = Design::fromJson(old);
+            CHECK(conv.start.led.level == 0 && conv.end.led.level == 100);
+            CHECK(conv.end.led.position == LedPosition::Centre && conv.controls.strip.labelPlace == StripLabelPlace::None);
+            const Design again = Design::fromJson(conv.toJson()); // new files are left alone
+            CHECK(again.end.led.level == conv.end.led.level && again.start.led.level == conv.start.led.level);
+        }
         // Each option's own off and on colours, for the button fill and the LED.
         StripSettings oc = st;
         oc.optionColorsEnabled = true;
         oc.unselectedColors = {QColor("#ff0000"), QColor("#00ff00")};
         oc.selectedColors = {QColor("#0000ff"), QColor("#ffff00")};
-        oc.ledOffColors = {QColor("#110000"), QColor("#001100")};
-        oc.ledColors = {QColor("#ff8800"), QColor("#00ffff")};
         CHECK(stripButtonStyle(d.start, d.end, oc, 1, false).fill.color1 == QColor("#00ff00"));
         CHECK(stripButtonStyle(d.start, d.end, oc, 1, true).fill.color1 == QColor("#ffff00"));
-        CHECK(stripButtonStyle(d.start, d.end, oc, 0, false).led.offColor == QColor("#110000"));
-        CHECK(stripButtonStyle(d.start, d.end, oc, 0, true).led.onColor == QColor("#ff8800"));
         CHECK(stripButtonStyle(d.start, d.end, oc, 2, false).fill.color1 == d.start.fill.color1); // no entry
         ControlSettings ocs;
         ocs.strip = oc;
         const ControlSettings ocBack = ControlSettings::fromJson(ocs.toJson());
-        CHECK(ocBack.strip.unselectedColors == oc.unselectedColors && ocBack.strip.ledOffColors == oc.ledOffColors);
+        CHECK(ocBack.strip.unselectedColors == oc.unselectedColors && ocBack.strip.selectedColors == oc.selectedColors);
         // A vertical strip is taller than wide; a horizontal one wider than tall.
         Design v = d;
         v.controls.strip.orientation = FaderOrientation::Vertical;
@@ -643,6 +650,8 @@ int main(int argc, char** argv)
         CHECK(led.height < 30);
         ButtonStyle r = ButtonStyle::fromJson(s.toJson());
         CHECK(r.led.position == LedPosition::InsideTop);
+        s.led.position = LedPosition::Centre;
+        CHECK(ButtonStyle::fromJson(s.toJson()).led.position == LedPosition::Centre);
     }
 
     // Vector SVG sheet: a plain button is all shapes (clips flattened, no embedded images),

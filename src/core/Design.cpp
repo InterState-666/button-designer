@@ -758,6 +758,32 @@ Design Design::fromJson(const QJsonObject& o)
         if (pos > 0 && pos < 1)
             d.setKeyframe(pos, ButtonStyle::fromJson(k.value("style").toObject()), k.value("hold").toBool(false));
     }
+
+    // Strips saved before their LEDs came from the styles alone: carry the strip's own LED
+    // settings over into the styles so they look the same.
+    const QJsonObject strip = o.value("controls").toObject().value("strip").toObject();
+    if (d.type == ControlType::Strip && !strip.value("ledFromStyle").toBool(false)) {
+        if (strip.value("selectedLed").toBool(true)) { // lit on the selected option only
+            d.start.led.level = 0;
+            d.end.led.level = 100;
+            d.start.led.litWhenPressed = d.end.led.litWhenPressed = false;
+        }
+        if (strip.value("ledCentre").toBool(false)) {
+            d.start.led.position = d.end.led.position = LedPosition::Centre;
+            if (d.controls.strip.labelPlace == StripLabelPlace::OnButton)
+                d.controls.strip.labelPlace = StripLabelPlace::None; // it took the label off the buttons
+            d.start.icon.svgPath.clear();
+            d.end.icon.svgPath.clear();
+        }
+        // Per-option LED colours have no place in the styles; the first option's are kept.
+        const QJsonArray on = strip.value("ledColors").toArray(), off = strip.value("ledOffColors").toArray();
+        if (strip.value("optionColorsEnabled").toBool(false)) {
+            if (!on.isEmpty() && QColor::fromString(on.first().toString()).isValid())
+                d.end.led.onColor = d.start.led.onColor = QColor::fromString(on.first().toString());
+            if (!off.isEmpty() && QColor::fromString(off.first().toString()).isValid())
+                d.end.led.offColor = d.start.led.offColor = QColor::fromString(off.first().toString());
+        }
+    }
     return d;
 }
 

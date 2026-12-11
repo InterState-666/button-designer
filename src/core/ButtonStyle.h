@@ -156,8 +156,9 @@ struct TransformStyle {
 enum class LedShape { Circle, Square, Bar, Diamond, Triangle, Pentagon, Hexagon, Octagon, Star };
 // The notch's own outline: the LED's shape, or any LED shape (sized to hold the lamp).
 enum class LedNotchShape { SameAsLed, Circle, Square, Bar, Diamond, Triangle, Pentagon, Hexagon, Octagon, Star };
-// InsideTop / InsideBottom stack the LED above or below the label, inside the button.
-enum class LedPosition { InsideLeft, InsideRight, Above, Below, InsideTop, InsideBottom };
+// InsideTop / InsideBottom stack the LED above or below the label, inside the button;
+// Centre puts it in the middle of the button, behind the label.
+enum class LedPosition { InsideLeft, InsideRight, Above, Below, InsideTop, InsideBottom, Centre };
 
 struct LedStyle {
     bool enabled = false;

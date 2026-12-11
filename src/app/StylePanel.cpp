@@ -492,6 +492,7 @@ void StylePanel::buildLed()
                             {tr("Inside, right of the label"), LedPosition::InsideRight},
                             {tr("Inside, above the label"), LedPosition::InsideTop},
                             {tr("Inside, below the label"), LedPosition::InsideBottom},
+                            {tr("Inside, centre (behind the label)"), LedPosition::Centre},
                             {tr("Above the button"), LedPosition::Above},
                             {tr("Below the button"), LedPosition::Below}});
     addChoice<LedShape>(f, tr("Shape"), &l.shape,
@@ -544,10 +545,11 @@ void StylePanel::buildLed()
     showRowIf(f, gi, [&l] { return l.glow; });
     showRowIf(f, gs, [&l] { return l.glow; });
     QWidget* lp = addCheck(f, tr("Light up when pressed"), &l.litWhenPressed);
-    showRowIf(f, lp, [this] { return m_type == ControlType::Button; });
+    // Option strips light their buttons from these too: set them on the Unselected and Selected styles.
+    showRowIf(f, lp, [this] { return m_type == ControlType::Button || m_type == ControlType::Strip; });
     QWidget* lv = addNumber(f, tr("Lit when not pressed"), &l.level, 0, 100, tr(" %"));
     lv->setToolTip(tr("0 % = off. Set a different value on the End style to fade the LED in an animation."));
-    showRowIf(f, lv, [this] { return m_type == ControlType::Button; });
+    showRowIf(f, lv, [this] { return m_type == ControlType::Button || m_type == ControlType::Strip; });
     showSectionIf(f, [this] {
         return m_type == ControlType::Button || m_type == ControlType::Toggle || m_type == ControlType::Strip;
     });

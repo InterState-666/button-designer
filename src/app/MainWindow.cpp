@@ -546,8 +546,7 @@ void MainWindow::syncAnimationBar()
     m_tabs->setTabEnabled(2, !strip); // your own art is for single controls
     m_panel->setControlType(m_design.type);
     m_controls->setCapBaseColor(m_design.start.fill.color1);
-    m_controls->setOptionBaseColors(m_design.start.fill.color1, m_design.end.fill.color1, m_design.start.led.offColor,
-                                    m_design.end.led.onColor);
+    m_controls->setOptionBaseColors(m_design.start.fill.color1, m_design.end.fill.color1);
     if (value || strip)
         m_controls->setSettings(m_design.controls, m_design.type);
     m_art->setArt(m_design.controls.art, m_design.type);
@@ -584,7 +583,11 @@ void MainWindow::applyControlDefaults(ControlType type)
             s->led.position = LedPosition::InsideTop;
             s->led.width = s->led.height = 8;
             s->led.spacing = 4;
+            s->led.litWhenPressed = false;
         }
+        // Unlit on the unselected buttons, lit on the selected one.
+        m_design.start.led.level = 0;
+        m_design.end.led.level = 100;
         m_design.start.fill.color1 = QColor("#4b5563");
         m_design.start.fill.color2 = QColor("#1f2937");
         m_design.animation.enabled = false;

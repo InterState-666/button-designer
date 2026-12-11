@@ -777,7 +777,11 @@ ButtonRenderer::Layout ButtonRenderer::baseLayout(const ButtonStyle& s)
     qreal contentH = std::max(text.size.height(), icon);
     const LedStyle led = fittedLed(s);
     const QSizeF slot = ledSlot(led);
-    if (led.enabled && led.stacked()) {
+    if (led.enabled && led.position == LedPosition::Centre) {
+        // Behind the label: the content only has to be big enough for either.
+        contentW = std::max(contentW, slot.width());
+        contentH = std::max(contentH, slot.height());
+    } else if (led.enabled && led.stacked()) {
         contentH += slot.height() + (contentW > 0 ? led.spacing : 0);
         contentW = std::max(contentW, slot.width());
     } else if (led.enabled && led.inside()) {
@@ -912,7 +916,9 @@ void paintContent(QPainter& p, const QImage* like, const ButtonStyle& s, const B
         const qreal padX = (slot.width() - lamp.width()) / 2.0, padY = (slot.height() - lamp.height()) / 2.0;
         const bool otherContent = iconSize > 0 || !text.path.isEmpty();
         QRectF ledRect;
-        if (led.stacked()) {
+        if (led.position == LedPosition::Centre) {
+            ledRect = QRectF(QPointF(center.x() - lamp.width() / 2.0, center.y() - lamp.height() / 2.0), lamp);
+        } else if (led.stacked()) {
             // The label row and the LED, one above the other, centred as a block.
             const qreal labelW = text.size.width() + (iconSize > 0 ? iconSize + spacing : 0);
             const qreal labelH = std::max(text.size.height(), iconSize);

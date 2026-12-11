@@ -1146,15 +1146,14 @@ QJsonObject ControlSettings::toJson() const
                                 {"useStyleSize", t.useStyleSize}, {"width", t.width}, {"height", t.height},
                                 {"labels", QJsonArray::fromStringList(t.labels)},
                                 {"labelPlace", int(t.labelPlace)}, {"labelSize", t.labelSize},
-                                {"ledCentre", t.ledCentre},
+                                {"ledFromStyle", true}, // see Design::fromJson
                                 {"labelColor", cstr(t.labelColor)}, {"labelSelectedColor", cstr(t.labelSelectedColor)},
                                 {"labelBold", t.labelBold}, {"labelGap", t.labelGap},
                                 {"selectedUsesEnd", t.selectedUsesEnd}, {"selectedPressed", t.selectedPressed},
-                                {"selectedLed", t.selectedLed}, {"noneFrame", t.noneFrame},
+                                {"noneFrame", t.noneFrame},
                                 {"optionColorsEnabled", t.optionColorsEnabled},
-                                {"selectedColors", colorArray(t.selectedColors)}, {"ledColors", colorArray(t.ledColors)},
+                                {"selectedColors", colorArray(t.selectedColors)},
                                 {"unselectedColors", colorArray(t.unselectedColors)},
-                                {"ledOffColors", colorArray(t.ledOffColors)},
                                 {"housing", t.housing}, {"housingColor", cstr(t.housingColor)},
                                 {"housingBorder", cstr(t.housingBorder)}, {"housingPadding", t.housingPadding},
                                 {"housingRadius", t.housingRadius}};
@@ -1344,7 +1343,6 @@ ControlSettings ControlSettings::fromJson(const QJsonObject& o)
     for (const QJsonValue& v : t.value("labels").toArray())
         st.labels.push_back(v.toString());
     st.labelPlace = renum(t, "labelPlace", sd.labelPlace, 3);
-    st.ledCentre = rbool(t, "ledCentre", sd.ledCentre);
     st.labelSize = rnum(t, "labelSize", sd.labelSize);
     st.labelColor = rcol(t, "labelColor", sd.labelColor);
     st.labelSelectedColor = rcol(t, "labelSelectedColor", sd.labelSelectedColor);
@@ -1352,13 +1350,10 @@ ControlSettings ControlSettings::fromJson(const QJsonObject& o)
     st.labelGap = rnum(t, "labelGap", sd.labelGap);
     st.selectedUsesEnd = rbool(t, "selectedUsesEnd", sd.selectedUsesEnd);
     st.selectedPressed = rbool(t, "selectedPressed", sd.selectedPressed);
-    st.selectedLed = rbool(t, "selectedLed", sd.selectedLed);
     st.noneFrame = rbool(t, "noneFrame", sd.noneFrame);
     st.optionColorsEnabled = rbool(t, "optionColorsEnabled", sd.optionColorsEnabled);
     st.selectedColors = readColorArray(t, "selectedColors");
-    st.ledColors = readColorArray(t, "ledColors");
     st.unselectedColors = readColorArray(t, "unselectedColors");
-    st.ledOffColors = readColorArray(t, "ledOffColors");
     st.housing = rbool(t, "housing", sd.housing);
     st.housingColor = rcol(t, "housingColor", sd.housingColor);
     st.housingBorder = rcol(t, "housingBorder", sd.housingBorder);

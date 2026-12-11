@@ -66,8 +66,6 @@ QSizeF bodySize(const ButtonStyle& off, const ButtonStyle& on, const StripSettin
                 s.shape.type = type;
                 s.shape.pill = false;
                 s.text.text = t.buttonLabel(i);
-                if (t.ledCentre)
-                    s.icon.svgPath.clear();
                 s.transform = TransformStyle();
                 size = size.expandedTo(ButtonRenderer::layout(s).buttonRect.size());
             }
@@ -257,23 +255,9 @@ ButtonStyle sizedStyle(const ButtonStyle& off, const ButtonStyle& on, const Stri
         s.fill.color1 = c;
     }
     s.text.text = t.buttonLabel(i);
-    if (t.ledCentre) {
-        // The LED alone in the middle of the button.
-        s.icon.svgPath.clear();
-        s.led.position = LedPosition::InsideLeft; // with nothing else on the button it sits in the middle
-    }
     s.transform = TransformStyle();
     s.reflection.enabled = false; // the whole strip gets the reflection
-    if (s.led.enabled) {
-        if (t.selectedLed) {
-            s.led.level = selected ? 100 : 0;
-            s.led.litWhenPressed = false;
-        }
-        if (t.optionColorsEnabled && i < t.ledColors.size() && t.ledColors[i].isValid())
-            s.led.onColor = t.ledColors[i];
-        if (t.optionColorsEnabled && i < t.ledOffColors.size() && t.ledOffColors[i].isValid())
-            s.led.offColor = t.ledOffColors[i];
-    }
+    // The LED is the style's own, as set in the Style tab.
     s.shape.type = t.shape == StripShape::Round      ? ShapeType::Ellipse
                    : t.shape == StripShape::Triangle ? ShapeType::Triangle
                                                      : ShapeType::Rectangle;

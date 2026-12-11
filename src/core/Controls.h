@@ -242,26 +242,21 @@ struct StripSettings {
         return i >= 0 && i < labels.size() && !labels[i].isEmpty() ? labels[i] : QString::number(i + 1);
     }
     bool labelsBeside() const { return labelPlace == StripLabelPlace::Before || labelPlace == StripLabelPlace::After; }
-    // The label drawn on button i (none when the LED takes the centre).
-    QString buttonLabel(int i) const
-    {
-        return labelPlace == StripLabelPlace::OnButton && !ledCentre ? labelAt(i) : QString();
-    }
-    bool ledCentre = false;          // each button's LED in its centre (no label or icon on the button)
+    // The label drawn on button i.
+    QString buttonLabel(int i) const { return labelPlace == StripLabelPlace::OnButton ? labelAt(i) : QString(); }
 
-    // How the selected option shows (any combination).
+    // How the selected option shows (any combination). LEDs come from the styles alone: the
+    // unselected buttons' LED from the Unselected (Start) style, the selected one's from the
+    // Selected (End) style.
     bool selectedUsesEnd = true;     // the End style
     bool selectedPressed = false;    // pressed in (the Style tab's pressed settings)
-    bool selectedLed = true;         // its LED lit, the others off
     bool noneFrame = false;          // an extra first frame with nothing selected
 
-    // Per-option colours: each button's fill when unselected (off) and selected (on), and
-    // its LED's off and on colours. Missing entries keep the style's colours.
+    // Per-option colours: each button's fill when unselected (off) and selected (on).
+    // Missing entries keep the style's colours.
     bool optionColorsEnabled = false;
     QVector<QColor> unselectedColors; // into the Start style's first fill colour
     QVector<QColor> selectedColors;   // into the End style's first fill colour
-    QVector<QColor> ledOffColors;     // the LED's off colour
-    QVector<QColor> ledColors;        // the LED's on colour
 
     // A panel behind the strip.
     bool housing = false;

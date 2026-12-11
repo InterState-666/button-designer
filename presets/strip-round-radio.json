@@ -73,7 +73,9 @@
       "spacing": 4,
       "onColor": "#ff4ade80",
       "offColor": "#ff1c2b22",
-      "glow": true
+      "glow": true,
+      "level": 0,
+      "litWhenPressed": false
     }
   },
   "end": {
@@ -148,7 +150,9 @@
       "spacing": 4,
       "onColor": "#ff4ade80",
       "offColor": "#ff1c2b22",
-      "glow": true
+      "glow": true,
+      "level": 100,
+      "litWhenPressed": false
     }
   },
   "animation": {
@@ -170,7 +174,8 @@
         "5"
       ],
       "housing": true,
-      "gap": 6
+      "gap": 6,
+      "ledFromStyle": true
     }
   }
 }
