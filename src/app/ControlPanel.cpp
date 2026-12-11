@@ -21,6 +21,7 @@ ControlPanel::ControlPanel(QWidget* parent) : BoundPanel(parent)
     buildKnob();
     buildFader();
     buildMeter();
+    buildStrip();
     finishBuild();
     setSettings(m_settings, m_type);
 }
@@ -442,4 +443,148 @@ void ControlPanel::buildMeter()
     QFormLayout* h = addSection(tr("Housing (styled in the Style tab)"), &m.housing);
     addNumber(h, tr("Padding"), &m.housingPadding, 0, 100, tr(" px"));
     showSectionIf(h, meter);
+}
+
+void ControlPanel::buildStrip()
+{
+    auto strip = [this] { return m_type == ControlType::Strip; };
+    StripSettings& t = m_settings.strip;
+
+    QFormLayout* f = addSection(tr("Option Strip"));
+    addChoice<FaderOrientation>(f, tr("Direction"), &t.orientation,
+                                {{tr("Horizontal (a row)"), FaderOrientation::Horizontal},
+                                 {tr("Vertical (a column)"), FaderOrientation::Vertical}});
+    addInt(f, tr("Options"), &t.count, 2, 16);
+    addNumber(f, tr("Gap"), &t.gap, -200, 200, tr(" px"), 1);
+    addChoice<StripShape>(f, tr("Shape"), &t.shape,
+                          {{tr("Square / rectangle"), StripShape::Rectangle}, {tr("Round"), StripShape::Round},
+                           {tr("Triangle"), StripShape::Triangle}});
+    QWidget* tri = addChoice<StripTriangle>(f, tr("Pointing"), &t.triangle,
+                                            {{tr("Up"), StripTriangle::Up}, {tr("Down"), StripTriangle::Down},
+                                             {tr("Left"), StripTriangle::Left}, {tr("Right"), StripTriangle::Right},
+                                             {tr("Alternating"), StripTriangle::Alternate}});
+    showRowIf(f, tri, [&t] { return t.shape == StripShape::Triangle; });
+    addCheck(f, tr("Size from the Style tab"), &t.useStyleSize);
+    auto own = [&t] { return !t.useStyleSize; };
+    showRowIf(f, addNumber(f, tr("Width"), &t.width, 4, 2000, tr(" px")), own);
+    showRowIf(f, addNumber(f, tr("Height"), &t.height, 4, 2000, tr(" px")), own);
+    auto* note = new QLabel(tr("Unselected buttons use the Start style and the selected one the End style "
+                               "(Unselected / Selected above the preview). Round buttons use the width as "
+                               "their diameter; triangles are equilateral."));
+    note->setWordWrap(true);
+    note->setStyleSheet(QStringLiteral("color: palette(placeholder-text);"));
+    f->addRow(note);
+    showSectionIf(f, strip);
+
+    QFormLayout* lb = addSection(tr("Option Labels"));
+    addChoice<StripLabelPlace>(lb, tr("Labels"), &t.labelPlace,
+                               {{tr("On the buttons"), StripLabelPlace::OnButton},
+                                {tr("Above / left of the buttons"), StripLabelPlace::Before},
+                                {tr("Below / right of the buttons"), StripLabelPlace::After}});
+    auto beside = [&t] { return t.labelPlace != StripLabelPlace::OnButton; };
+    showRowIf(lb, addNumber(lb, tr("Text size"), &t.labelSize, 4, 200, tr(" px"), 1), beside);
+    showRowIf(lb, addColor(lb, tr("Colour"), &t.labelColor), beside);
+    showRowIf(lb, addColor(lb, tr("Selected colour"), &t.labelSelectedColor), beside);
+    showRowIf(lb, addCheck(lb, tr("Bold"), &t.labelBold), beside);
+    showRowIf(lb, addNumber(lb, tr("Gap"), &t.labelGap, 0, 100, tr(" px"), 1), beside);
+    auto* editLabels = new QPushButton(tr("Edit Labels…"));
+    editLabels->setToolTip(tr("Type each option's label; leave one empty for its number"));
+    lb->addRow(QString(), editLabels);
+    connect(editLabels, &QPushButton::clicked, this, &ControlPanel::editStripLabels);
+    auto* lbNote = new QLabel(tr("Labels on the buttons use the Style tab's text settings; set the LED's "
+                                 "position there (e.g. Inside, above the label)."));
+    lbNote->setWordWrap(true);
+    lbNote->setStyleSheet(QStringLiteral("color: palette(placeholder-text);"));
+    lb->addRow(lbNote);
+    showSectionIf(lb, strip);
+
+    QFormLayout* sel = addSection(tr("Selected Option"));
+    addCheck(sel, tr("Use the Selected (End) style"), &t.selectedUsesEnd);
+    addCheck(sel, tr("Pressed in"), &t.selectedPressed);
+    addCheck(sel, tr("LED lit (the others off)"), &t.selectedLed);
+    addCheck(sel, tr("Add a frame with nothing selected"), &t.noneFrame);
+    addCheck(sel, tr("Colour for each option"), &t.optionColorsEnabled);
+    auto* colours = new QPushButton(tr("Option Colours…"));
+    colours->setToolTip(tr("Give each option its own selected colour and LED colour"));
+    sel->addRow(QString(), colours);
+    connect(colours, &QPushButton::clicked, this, &ControlPanel::editOptionColors);
+    auto* selNote = new QLabel(tr("Include Pressed (above the preview) adds a second row of frames with each "
+                                  "option held down."));
+    selNote->setWordWrap(true);
+    selNote->setStyleSheet(QStringLiteral("color: palette(placeholder-text);"));
+    sel->addRow(selNote);
+    showSectionIf(sel, strip);
+
+    QFormLayout* h = addSection(tr("Strip Housing"), &t.housing);
+    addColor(h, tr("Colour"), &t.housingColor);
+    addColor(h, tr("Edge"), &t.housingBorder);
+    addNumber(h, tr("Padding"), &t.housingPadding, 0, 200, tr(" px"), 1);
+    addNumber(h, tr("Corner rounding"), &t.housingRadius, 0, 200, tr(" px"), 1);
+    showSectionIf(h, strip);
+}
+
+void ControlPanel::editStripLabels()
+{
+    auto* dlg = new QDialog(this);
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    dlg->setWindowTitle(tr("Option Labels"));
+    auto* root = new QVBoxLayout(dlg);
+    auto* scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    auto* rows = new QWidget;
+    auto* form = new QFormLayout(rows);
+    scroll->setWidget(rows);
+    root->addWidget(scroll, 1);
+    const StripSettings& t = m_settings.strip;
+    const int n = std::clamp(t.count, 2, 16);
+    for (int i = 0; i < n; ++i) {
+        auto* line = new QLineEdit;
+        line->setPlaceholderText(QString::number(i + 1));
+        if (i < t.labels.size())
+            line->setText(t.labels[i]);
+        form->addRow(tr("Option %1").arg(i + 1), line);
+        connect(line, &QLineEdit::textEdited, this, [this, i](const QString& text) {
+            QStringList& labels = m_settings.strip.labels;
+            while (labels.size() <= i)
+                labels.append(QString());
+            labels[i] = text;
+            onEdited();
+        });
+    }
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close);
+    connect(buttons, &QDialogButtonBox::rejected, dlg, &QDialog::accept);
+    root->addWidget(buttons);
+    dlg->resize(340, std::min(520, 120 + 32 * n));
+    dlg->show();
+}
+
+void ControlPanel::editOptionColors()
+{
+    const StripSettings& t = m_settings.strip;
+    TickColorsDialog::Spec spec;
+    spec.title = tr("Option Colours");
+    spec.count = std::clamp(t.count, 2, 16);
+    spec.color = m_selectedBaseColor;
+    spec.colors = t.selectedColors;
+    spec.offColor = m_ledBaseColor;
+    spec.offColors = t.ledColors;
+    spec.rowHeader = tr("Option");
+    spec.valueHeader.clear();
+    spec.litHeader = tr("Selected");
+    spec.offHeader = tr("LED");
+    spec.litFill = tr("Selected colours");
+    spec.offFill = tr("LED colours");
+    spec.whereHeader = tr("Label");
+    spec.where = [t](int i) { return t.labelAt(i); };
+    auto* dlg = new TickColorsDialog(spec, this);
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dlg, &TickColorsDialog::colorsChanged, this,
+            [this](const QVector<QColor>& colors, const QVector<QColor>& leds) {
+        m_settings.strip.selectedColors = colors;
+        m_settings.strip.ledColors = leds;
+        m_settings.strip.optionColorsEnabled = true; // using the window turns the option on
+        syncAll();
+        onEdited();
+    });
+    dlg->show();
 }

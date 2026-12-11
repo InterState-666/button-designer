@@ -21,6 +21,7 @@ add_library(bdcore STATIC
     src/core/Selection.h        src/core/Selection.cpp
     src/core/VectorCanvas.h     src/core/VectorCanvas.cpp
     src/core/SvgExport.h        src/core/SvgExport.cpp
+    src/core/OptionStrip.h      src/core/OptionStrip.cpp
     src/core/Trace.h            src/core/Trace.cpp
 )
 target_include_directories(bdcore PUBLIC src)

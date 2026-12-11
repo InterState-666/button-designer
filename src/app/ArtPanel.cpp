@@ -331,6 +331,7 @@ void ArtPanel::convertToShape()
     case ControlType::Fader:
     case ControlType::Slider: role = ArtRole::Cap; break;
     case ControlType::Meter: role = ArtRole::Meter; break;
+    case ControlType::Strip: return; // strips have no art of their own
     }
     const ArtPair a = loadArt(m_art, role, 1.0);
     if (a.a.isNull()) {
@@ -539,6 +540,8 @@ void ArtPanel::relabel()
         one = tr("Off (unlit)"); two = tr("On (lit)");
         help = tr("The lit image is revealed up to the value. A layered SVG with id=\"off\" and id=\"on\" "
                   "fills both. With one image, it is shown dimmed and lit.");
+        break;
+    case ControlType::Strip:
         break;
     }
     if (m_label1) m_label1->setText(one);

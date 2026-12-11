@@ -4,6 +4,7 @@
 #include "core/Design.h"
 #include "core/Selection.h"
 #include "core/SvgExport.h"
+#include "core/OptionStrip.h"
 #include "core/Trace.h"
 
 #include <QPainter>
@@ -550,6 +551,69 @@ int main(int argc, char** argv)
         ControlSettings plain = cs;
         plain.knob.labels = FaderLabels::None;
         CHECK(controlCanvas(ControlKind::Knob, st, cs).width() > controlCanvas(ControlKind::Knob, st, plain).width());
+    }
+
+    // Option strips: one frame per option (plus pressed and "none" frames), all one size,
+    // saved and loaded with the design.
+    {
+        Design d;
+        d.type = ControlType::Strip;
+        d.start.shape.mode = SizeMode::Fixed;
+        d.start.shape.width = 40;
+        d.start.shape.height = 30;
+        d.start.led.enabled = true;
+        d.end = d.start;
+        d.controls.strip.count = 3;
+        d.controls.strip.labels = {QStringLiteral("A"), QString(), QStringLiteral("C")};
+        QVector<Frame> frames = buildFrames(d);
+        CHECK(frames.size() == 3 && frames[1].option == 1 && frames[1].name == QLatin1String("option-02"));
+        d.animation.includePressed = true;
+        d.controls.strip.noneFrame = true;
+        frames = buildFrames(d);
+        CHECK(frames.size() == 4 + 3);
+        CHECK(frames.first().option == -1 && frames.last().state == ButtonState::Pressed);
+        const QSizeF size = frameCanvas(frames.first());
+        bool same = true;
+        for (const Frame& f : frames)
+            same = same && frameCanvas(f) == size;
+        CHECK(same);
+        CHECK(renderFrame(frames[2], 2.0).size() == QSize(int(std::ceil(size.width() * 2)), int(std::ceil(size.height() * 2))));
+        // Only the selected button's LED is lit.
+        const StripSettings& st = d.controls.strip;
+        CHECK(stripButtonStyle(d.start, d.end, st, 1, true).led.level == 100);
+        CHECK(stripButtonStyle(d.start, d.end, st, 0, false).led.level == 0);
+        CHECK(stripButtonStyle(d.start, d.end, st, 1, false).text.text == QLatin1String("2"));
+        // A vertical strip is taller than wide; a horizontal one wider than tall.
+        Design v = d;
+        v.controls.strip.orientation = FaderOrientation::Vertical;
+        const QSizeF vs = frameCanvas(buildFrames(v).first());
+        CHECK(vs.height() > vs.width() && size.width() > size.height());
+        const Design back = Design::fromJson(d.toJson());
+        CHECK(back.type == ControlType::Strip && back.controls.strip.count == 3);
+        CHECK(back.controls.strip.labels == st.labels && back.controls.strip.noneFrame);
+        CHECK(buildFrames(back).size() == frames.size());
+        // Strips export as pure vector SVG.
+        QTemporaryDir tmp;
+        const QString file = tmp.filePath("strip.svg");
+        CHECK(writeSvgSheet(frames, SheetOptions{}, file));
+        QFile svg(file);
+        CHECK(svg.open(QIODevice::ReadOnly) && !svg.readAll().contains("<image"));
+    }
+
+    // An LED stacked above the label fits inside a small fixed button.
+    {
+        ButtonStyle s;
+        s.shape.mode = SizeMode::Fixed;
+        s.shape.width = 60;
+        s.shape.height = 30;
+        s.text.text = QStringLiteral("Go");
+        s.led.enabled = true;
+        s.led.position = LedPosition::InsideTop;
+        s.led.width = s.led.height = 40;
+        const LedStyle led = ButtonRenderer::fittedLed(s);
+        CHECK(led.height < 30);
+        ButtonStyle r = ButtonStyle::fromJson(s.toJson());
+        CHECK(r.led.position == LedPosition::InsideTop);
     }
 
     // Vector SVG sheet: a plain button is all shapes (clips flattened, no embedded images),

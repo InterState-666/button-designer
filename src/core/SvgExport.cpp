@@ -1,6 +1,7 @@
 #include "core/SvgExport.h"
 
 #include "core/ButtonRenderer.h"
+#include "core/OptionStrip.h"
 #include "core/VectorCanvas.h"
 
 #include <QSvgGenerator>
@@ -11,6 +12,12 @@ namespace bd {
 void paintFrameVector(QPainter& p, const Frame& f, const QRectF& cell)
 {
     const QPointF centre = cell.center();
+    if (isStrip(f.type)) {
+        // Strips are buttons: all vector.
+        paintStripVector(p, f.style, f.selectedStyle, f.controls.strip, f.option,
+                         f.state == ButtonState::Pressed ? f.option : -1, centre);
+        return;
+    }
     if (isValueControl(f.type) || f.controls.art.enabled) {
         // Not drawn as shapes: the frame as an image, at twice the size for sharpness.
         QImage img = renderFrame(f, 2.0, cell.size());

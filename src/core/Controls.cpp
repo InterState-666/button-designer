@@ -1139,6 +1139,23 @@ QJsonObject ControlSettings::toJson() const
                               {"highColor", cstr(m.highColor)}, {"midFrom", m.midFrom}, {"highFrom", m.highFrom},
                               {"offOpacity", m.offOpacity}, {"glow", m.glow}, {"housing", m.housing},
                               {"housingPadding", m.housingPadding}}},
+        {"strip", [this] {
+             const StripSettings& t = strip;
+             return QJsonObject{{"orientation", int(t.orientation)}, {"count", t.count}, {"gap", t.gap},
+                                {"shape", int(t.shape)}, {"triangle", int(t.triangle)},
+                                {"useStyleSize", t.useStyleSize}, {"width", t.width}, {"height", t.height},
+                                {"labels", QJsonArray::fromStringList(t.labels)},
+                                {"labelPlace", int(t.labelPlace)}, {"labelSize", t.labelSize},
+                                {"labelColor", cstr(t.labelColor)}, {"labelSelectedColor", cstr(t.labelSelectedColor)},
+                                {"labelBold", t.labelBold}, {"labelGap", t.labelGap},
+                                {"selectedUsesEnd", t.selectedUsesEnd}, {"selectedPressed", t.selectedPressed},
+                                {"selectedLed", t.selectedLed}, {"noneFrame", t.noneFrame},
+                                {"optionColorsEnabled", t.optionColorsEnabled},
+                                {"selectedColors", colorArray(t.selectedColors)}, {"ledColors", colorArray(t.ledColors)},
+                                {"housing", t.housing}, {"housingColor", cstr(t.housingColor)},
+                                {"housingBorder", cstr(t.housingBorder)}, {"housingPadding", t.housingPadding},
+                                {"housingRadius", t.housingRadius}};
+         }()},
     };
 }
 
@@ -1308,6 +1325,39 @@ ControlSettings ControlSettings::fromJson(const QJsonObject& o)
     c.meter.glow = rbool(m, "glow", d.meter.glow);
     c.meter.housing = rbool(m, "housing", d.meter.housing);
     c.meter.housingPadding = rnum(m, "housingPadding", d.meter.housingPadding);
+
+    const QJsonObject t = o.value("strip").toObject();
+    StripSettings& st = c.strip;
+    const StripSettings& sd = d.strip;
+    st.orientation = renum(t, "orientation", sd.orientation, 1);
+    st.count = std::clamp(int(rnum(t, "count", sd.count)), 2, 16);
+    st.gap = rnum(t, "gap", sd.gap);
+    st.shape = renum(t, "shape", sd.shape, 2);
+    st.triangle = renum(t, "triangle", sd.triangle, 4);
+    st.useStyleSize = rbool(t, "useStyleSize", sd.useStyleSize);
+    st.width = rnum(t, "width", sd.width);
+    st.height = rnum(t, "height", sd.height);
+    st.labels.clear();
+    for (const QJsonValue& v : t.value("labels").toArray())
+        st.labels.push_back(v.toString());
+    st.labelPlace = renum(t, "labelPlace", sd.labelPlace, 2);
+    st.labelSize = rnum(t, "labelSize", sd.labelSize);
+    st.labelColor = rcol(t, "labelColor", sd.labelColor);
+    st.labelSelectedColor = rcol(t, "labelSelectedColor", sd.labelSelectedColor);
+    st.labelBold = rbool(t, "labelBold", sd.labelBold);
+    st.labelGap = rnum(t, "labelGap", sd.labelGap);
+    st.selectedUsesEnd = rbool(t, "selectedUsesEnd", sd.selectedUsesEnd);
+    st.selectedPressed = rbool(t, "selectedPressed", sd.selectedPressed);
+    st.selectedLed = rbool(t, "selectedLed", sd.selectedLed);
+    st.noneFrame = rbool(t, "noneFrame", sd.noneFrame);
+    st.optionColorsEnabled = rbool(t, "optionColorsEnabled", sd.optionColorsEnabled);
+    st.selectedColors = readColorArray(t, "selectedColors");
+    st.ledColors = readColorArray(t, "ledColors");
+    st.housing = rbool(t, "housing", sd.housing);
+    st.housingColor = rcol(t, "housingColor", sd.housingColor);
+    st.housingBorder = rcol(t, "housingBorder", sd.housingBorder);
+    st.housingPadding = rnum(t, "housingPadding", sd.housingPadding);
+    st.housingRadius = rnum(t, "housingRadius", sd.housingRadius);
     return c;
 }
 

@@ -1,7 +1,7 @@
 # Button Designer
 
-A native macOS app (Qt 6 / C++) for designing animated **buttons, toggles, knobs, faders,
-sliders and level meters**, and exporting them as PNG or SVG sprite sheets.
+A native macOS app (Qt 6 / C++) for designing animated **buttons, toggles, option strips,
+knobs, faders, sliders and level meters**, and exporting them as PNG or SVG sprite sheets.
 
 ![Button Designer main window](docs/screenshots/main.png)
 
@@ -19,8 +19,8 @@ sliders and level meters**, and exporting them as PNG or SVG sprite sheets.
 - Border, two drop shadows, inner emboss, pressed state, move/rotate/scale.
 - **Gloss** (highlight, band, glass, bevel highlight, bottom glow), **shine** (streak, band or
   spot, which can sweep across in an animation) and a fading **reflection**.
-- **LED light** for buttons and toggles: inside left/right or above/below, with on/off colours,
-  a notch and an adjustable glow.
+- **LED light** for buttons and toggles: inside, left or right of the label or stacked above or
+  below it, or outside above/below the button, with on/off colours, a notch and an adjustable glow.
 - Collapsible option sections with on/off switches, and "Show Only Active" to keep the panels
   short. Number fields take typed values as well as the arrows.
 
@@ -33,13 +33,24 @@ sliders and level meters**, and exporting them as PNG or SVG sprite sheets.
 
 ![Filmstrip and keyframes](docs/screenshots/keys.png)
 
+**Option strips**
+- A row or column of 2–16 square, round or triangle buttons (triangles can point any way or
+  alternate) where one option is selected: each frame shows the whole strip with a different
+  option selected, and an optional row with each option held down, plus a "nothing selected" frame.
+- The selected button uses the Selected (End) style, is pressed in and/or has its LED lit; each
+  option can have its own selected and LED colour.
+- Labels on the buttons or beside the strip, and an optional housing panel. Strips export as
+  fully vector SVG.
+
 **Knobs, faders, sliders and meters**
 - Drawn knobs whose whole body turns with the value while the lighting and label stay still,
   with pointer styles and grip ridges.
 - Ticks with **individual tick colours**, ticks that **light up with the value** (with an off
   colour and glow), and a value arc filled with a solid colour, a gradient, low/mid/high zones,
   or colours matching the ticks.
-- Faders and sliders with track ticks, and segmented meters with zones.
+- Faders and sliders with track ticks on either or both sides, tick labels (also on knobs, with
+  or without the tick lines), a cap indicator, cap colours per tick and a cap light, and
+  segmented meters with zones.
 - Value curves (linear, skew, log) for the frame-to-value mapping.
 
 ![Knob with zone-coloured arc and lit ticks](docs/screenshots/knob.png)

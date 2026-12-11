@@ -156,7 +156,8 @@ struct TransformStyle {
 enum class LedShape { Circle, Square, Bar, Diamond, Triangle, Pentagon, Hexagon, Octagon, Star };
 // The notch's own outline: the LED's shape, or any LED shape (sized to hold the lamp).
 enum class LedNotchShape { SameAsLed, Circle, Square, Bar, Diamond, Triangle, Pentagon, Hexagon, Octagon, Star };
-enum class LedPosition { InsideLeft, InsideRight, Above, Below };
+// InsideTop / InsideBottom stack the LED above or below the label, inside the button.
+enum class LedPosition { InsideLeft, InsideRight, Above, Below, InsideTop, InsideBottom };
 
 struct LedStyle {
     bool enabled = false;
@@ -178,7 +179,8 @@ struct LedStyle {
     bool litWhenPressed = true;
     qreal level = 0;                            // 0..100, how lit it is when not pressed
 
-    bool inside() const { return position == LedPosition::InsideLeft || position == LedPosition::InsideRight; }
+    bool inside() const { return position != LedPosition::Above && position != LedPosition::Below; }
+    bool stacked() const { return position == LedPosition::InsideTop || position == LedPosition::InsideBottom; }
 };
 
 QJsonObject ledToJson(const LedStyle& led);

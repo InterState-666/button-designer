@@ -26,6 +26,10 @@ public:
         std::function<QString(int)> where;
         QString valueHeader = QObject::tr("Value");
         QString litHeader = QObject::tr("Lit");
+        QString offHeader = QObject::tr("Off");
+        QString rowHeader = QObject::tr("Tick");
+        QString litFill = QObject::tr("Lit (on) colours");   // quick-fill targets
+        QString offFill = QObject::tr("Off colours");
         bool wraps = false;               // a full-circle knob: the last tick is not at 100 %
     };
     TickColorsDialog(const Spec& spec, QWidget* parent = nullptr);

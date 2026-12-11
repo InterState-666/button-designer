@@ -14,6 +14,12 @@ public:
     void setSettings(const bd::ControlSettings& s, bd::ControlType type);
     // The cap's own colour (the Style tab's first fill colour), shown for ticks with no step colour.
     void setCapBaseColor(const QColor& c) { m_capBaseColor = c; }
+    // Option strips: the selected style's fill and LED colours, for options with no colour of their own.
+    void setOptionBaseColors(const QColor& selected, const QColor& led)
+    {
+        m_selectedBaseColor = selected;
+        m_ledBaseColor = led;
+    }
 
 signals:
     void settingsChanged();
@@ -22,9 +28,14 @@ private:
     void buildKnob();
     void buildFader();
     void buildMeter();
+    void buildStrip();
+    void editStripLabels();
+    void editOptionColors();
     void editTickLabels(bool knob);  // the knob's labels, else the fader's
 
     bd::ControlSettings m_settings;
     bd::ControlType m_type = bd::ControlType::Knob;
     QColor m_capBaseColor = QColor("#e5e7eb");
+    QColor m_selectedBaseColor = QColor("#3b82f6");
+    QColor m_ledBaseColor = QColor("#4ade80");
 };

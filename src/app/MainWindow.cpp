@@ -153,6 +153,7 @@ MainWindow::MainWindow()
         const ArtSettings art = m_design.controls.art;
         m_design.controls = m_controls->settings();
         m_design.controls.art = art;
+        updateScrubber(); // a strip's option count sets its frames
         markDirty();
     });
     connect(m_art, &ArtPanel::useAsShape, this,
@@ -233,6 +234,7 @@ QWidget* MainWindow::buildAnimationBar()
     m_type->addItem(tr("Vertical fader"), int(ControlType::Fader));
     m_type->addItem(tr("Horizontal slider"), int(ControlType::Slider));
     m_type->addItem(tr("Meter"), int(ControlType::Meter));
+    m_type->addItem(tr("Option strip"), int(ControlType::Strip));
     m_animate = new QCheckBox(tr("Animate"));
     m_animate->setToolTip(tr("Generate frames that blend from the Start style to the End style"));
     row1->addWidget(new QLabel(tr("Control")));
@@ -330,6 +332,8 @@ QWidget* MainWindow::buildAnimationBar()
         m_design.type = ControlType(m_type->currentData().toInt());
         if (m_design.type != old)
             applyControlDefaults(m_design.type);
+        if (isStrip(m_design.type))
+            m_design.animation.enabled = false; // a strip's frames are its options
         syncAnimationBar();
         markDirty();
     });
@@ -435,7 +439,7 @@ QWidget* MainWindow::buildPreviewPane()
     });
     connect(m_scrub, &QSlider::valueChanged, this, &MainWindow::refreshPreview);
     connect(m_scrub, &QSlider::valueChanged, this, [this](int i) {
-        if (m_strip && (m_design.animation.enabled || isValueControl(m_design.type)))
+        if (m_strip && (m_design.animation.enabled || isValueControl(m_design.type) || isStrip(m_design.type)))
             m_strip->setCurrent(i, 0);
     });
 
@@ -509,7 +513,7 @@ void MainWindow::setDesign(const Design& d)
     syncAnimationBar();
     m_panel->setStyle(m_design.start); // emits styleChanged -> onStyleEdited
     m_scrub->setValue(0);
-    m_tabs->setCurrentIndex(isValueControl(m_design.type) ? 1 : 0);
+    m_tabs->setCurrentIndex(isValueControl(m_design.type) || isStrip(m_design.type) ? 1 : 0);
     refreshPreview();
     refreshStrip();
     if (m_strip)
@@ -523,6 +527,7 @@ void MainWindow::syncAnimationBar()
     m_syncing = true;
     const bool toggle = m_design.type == ControlType::Toggle;
     const bool value = isValueControl(m_design.type);
+    const bool strip = isStrip(m_design.type);
     m_type->setCurrentIndex(m_type->findData(int(m_design.type)));
     m_animate->setChecked(m_design.animation.enabled);
     m_animate->setText(value ? tr("Blend Start → End with value") : toggle ? tr("Animate Off → On") : tr("Animate"));
@@ -531,19 +536,22 @@ void MainWindow::syncAnimationBar()
     m_easing->setVisible(!value);
     m_withPressed->setChecked(m_design.animation.includePressed);
     m_animOptions->setVisible(m_design.animation.enabled || value);
-    m_withPressed->setVisible(!value && (m_design.animation.enabled || toggle));
+    m_withPressed->setVisible(!value && (m_design.animation.enabled || toggle || strip));
+    m_animate->setVisible(!strip);
     m_curveRow->setVisible(value);
     m_curve->setCurrentIndex(m_curve->findData(int(m_design.curve)));
     m_curveAmount->setValue(m_design.skew);
     m_curveAmount->setVisible(m_design.curve != ValueCurve::Linear);
-    m_tabs->setTabEnabled(1, value);
+    m_tabs->setTabEnabled(1, value || strip);
+    m_tabs->setTabEnabled(2, !strip); // your own art is for single controls
     m_panel->setControlType(m_design.type);
     m_controls->setCapBaseColor(m_design.start.fill.color1);
-    if (value)
+    m_controls->setOptionBaseColors(m_design.end.fill.color1, m_design.end.led.onColor);
+    if (value || strip)
         m_controls->setSettings(m_design.controls, m_design.type);
     m_art->setArt(m_design.controls.art, m_design.type);
-    m_editStart->setText(toggle ? tr("Off") : tr("Start"));
-    m_editEnd->setText(toggle ? tr("On") : tr("End"));
+    m_editStart->setText(strip ? tr("Unselected") : toggle ? tr("Off") : tr("Start"));
+    m_editEnd->setText(strip ? tr("Selected") : toggle ? tr("On") : tr("End"));
     m_editStart->setChecked(!m_editingEnd);
     m_editEnd->setChecked(m_editingEnd);
     if (auto* row = findChild<QWidget*>("editRow"))
@@ -559,6 +567,31 @@ void MainWindow::syncAnimationBar()
 void MainWindow::applyControlDefaults(ControlType type)
 {
     // Give each control a sensible body (knob), cap (fader, slider) or housing (meter).
+    if (isStrip(type)) {
+        // Small fixed-size buttons with an LED over their label; unselected ones in grey.
+        for (ButtonStyle* s : {&m_design.start, &m_design.end}) {
+            s->text.text.clear();
+            s->icon.svgPath.clear();
+            s->transform = TransformStyle();
+            s->shape.mode = SizeMode::Fixed;
+            s->shape.type = ShapeType::Rectangle;
+            s->shape.pill = false;
+            s->shape.width = 56;
+            s->shape.height = 44;
+            s->shape.radius = 6;
+            s->led.enabled = true;
+            s->led.position = LedPosition::InsideTop;
+            s->led.width = s->led.height = 8;
+            s->led.spacing = 4;
+        }
+        m_design.start.fill.color1 = QColor("#4b5563");
+        m_design.start.fill.color2 = QColor("#1f2937");
+        m_design.animation.enabled = false;
+        m_editKey = -1;
+        m_panel->setStyle(m_editingEnd ? m_design.end : m_design.start);
+        m_tabs->setCurrentIndex(1);
+        return;
+    }
     auto adjust = [type](ButtonStyle& s) {
         if (!isValueControl(type))
             return;
@@ -633,7 +666,7 @@ void MainWindow::editEnd(bool end)
         m_scrub->setValue(end ? m_scrub->maximum() : 0);
     refreshPreview();
     if (m_strip) {
-        const bool anim = m_design.animation.enabled || isValueControl(m_design.type);
+        const bool anim = m_design.animation.enabled || isValueControl(m_design.type) || isStrip(m_design.type);
         m_strip->setCurrent(anim ? m_scrub->value() : (end ? 1 : 0), 0);
         updateStripHeader();
     }
@@ -684,11 +717,13 @@ void MainWindow::loadPanel(const ButtonStyle& style)
 void MainWindow::selectFrame(int index, int group)
 {
     const QVector<qreal> track = frameTrack(m_design);
-    const bool anim = m_design.animation.enabled || isValueControl(m_design.type);
+    const bool anim = m_design.animation.enabled || isValueControl(m_design.type) || isStrip(m_design.type);
     if (anim && index >= 0 && index < track.size())
         m_scrub->setValue(index);
     const qreal t = track.value(index, 0);
-    if (!m_design.usesKeyframes()) {
+    if (isStrip(m_design.type)) {
+        // Every frame shows both styles: keep editing the one chosen above the preview.
+    } else if (!m_design.usesKeyframes()) {
         editEnd(m_design.type == ControlType::Toggle && t >= 0.5);
     } else if (t <= 1e-4 || t >= 1 - 1e-4) {
         editEnd(t >= 1 - 1e-4);
@@ -717,6 +752,9 @@ void MainWindow::updateStripHeader()
         m_strip->setEditing(k >= 0 ? tr("Editing keyframe at frame %1").arg(frame)
                                    : tr("Editing frame %1 (a change makes it a keyframe)").arg(frame),
                             true, k >= 0 && m_design.keyframes[k].hold, k >= 0);
+    } else if (isStrip(m_design.type)) {
+        m_strip->setEditing(m_editingEnd ? tr("Editing the selected button") : tr("Editing the unselected buttons"),
+                            false, false, false);
     } else if (m_editingEnd) {
         m_strip->setEditing(toggle && !m_design.animation.enabled ? tr("Editing On") : tr("Editing the last frame (End)"),
                             false, false, false);
@@ -805,13 +843,14 @@ void MainWindow::markDirty()
 
 void MainWindow::updateScrubber()
 {
-    const bool anim = m_design.animation.enabled || isValueControl(m_design.type);
+    const bool strip = isStrip(m_design.type);
+    const bool anim = m_design.animation.enabled || isValueControl(m_design.type) || strip;
     m_scrubBar->setVisible(anim);
     if (!anim) {
         m_play->setChecked(false);
         return;
     }
-    m_scrub->setRange(0, m_design.animation.frames - 1);
+    m_scrub->setRange(0, strip ? int(frameTrack(m_design).size()) - 1 : m_design.animation.frames - 1);
 }
 
 void MainWindow::refreshPreview()
@@ -823,7 +862,19 @@ void MainWindow::refreshPreview()
 
     const QVector<Frame> frames = buildFrames(m_design);
     const int n = m_design.animation.frames;
-    if (isValueControl(m_design.type)) {
+    if (isStrip(m_design.type)) {
+        // The scrubbed option selected, and the same option held down.
+        const int count = int(frameTrack(m_design).size());
+        const int i = std::clamp(m_scrub->value(), 0, count - 1);
+        Frame f = frames.at(i);
+        items.push_back({f, f.option < 0 ? tr("Nothing selected") : tr("Option %1 selected").arg(f.option + 1)});
+        if (f.option >= 0) {
+            f.state = ButtonState::Pressed;
+            items.push_back({f, tr("Held down")});
+        }
+        frame = largestFrame(frames);
+        m_frameLabel->setText(tr("%1 / %2").arg(i + 1).arg(count));
+    } else if (isValueControl(m_design.type)) {
         const int i = std::clamp(m_scrub->value(), 0, int(frames.size()) - 1);
         const Frame& f = frames.at(i);
         items.push_back({f, tr("Frame %1 of %2").arg(i + 1).arg(frames.size())});

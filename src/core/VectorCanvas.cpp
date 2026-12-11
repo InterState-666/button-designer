@@ -3,6 +3,7 @@
 #include <QPaintEngine>
 #include <QPainterPath>
 #include <QPainterPathStroker>
+#include <cmath>
 
 namespace bd {
 
@@ -96,6 +97,32 @@ public:
     }
 
 private:
+    // The SVG writer ignores a brush's transform, so the gradient's own points are moved
+    // instead (a stretched radial gradient becomes a circle of the same area).
+    static QBrush placedGradient(const QBrush& brush, const QTransform& m)
+    {
+        const QGradient* g = brush.gradient();
+        QBrush out;
+        if (g->type() == QGradient::LinearGradient) {
+            const auto* lg = static_cast<const QLinearGradient*>(g);
+            QLinearGradient n(m.map(lg->start()), m.map(lg->finalStop()));
+            n.setStops(lg->stops());
+            n.setSpread(lg->spread());
+            out = QBrush(n);
+        } else if (g->type() == QGradient::RadialGradient) {
+            const auto* rg = static_cast<const QRadialGradient*>(g);
+            const qreal k = std::sqrt(std::abs(m.determinant()));
+            QRadialGradient n(m.map(rg->center()), rg->radius() * k, m.map(rg->focalPoint()));
+            n.setStops(rg->stops());
+            n.setSpread(rg->spread());
+            out = QBrush(n);
+        } else {
+            out = brush;
+            out.setTransform(m);
+        }
+        return out;
+    }
+
     // Fills a device-space path with a brush given in the painter's (logical) coordinates.
     void fill(QPainterPath area, QBrush brush, const QTransform& t)
     {
@@ -104,7 +131,9 @@ private:
             area = area.intersected(t.map(p->clipPath()));
         if (area.isEmpty())
             return;
-        if (brush.gradient() || brush.style() == Qt::TexturePattern)
+        if (brush.gradient())
+            brush = placedGradient(brush, brush.transform() * t);
+        else if (brush.style() == Qt::TexturePattern)
             brush.setTransform(brush.transform() * t);
         m_target->save();
         m_target->setOpacity(p->opacity());

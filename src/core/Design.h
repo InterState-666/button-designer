@@ -9,10 +9,12 @@
 
 namespace bd {
 
-enum class ControlType { Button, Toggle, Knob, Fader, Slider, Meter };
+enum class ControlType { Button, Toggle, Knob, Fader, Slider, Meter, Strip };
 enum class ValueCurve { Linear, Skew, Log };
 
-inline bool isValueControl(ControlType t) { return t >= ControlType::Knob; }
+inline bool isValueControl(ControlType t) { return t >= ControlType::Knob && t <= ControlType::Meter; }
+// A row or column of option buttons, one selected (see OptionStrip.h).
+inline bool isStrip(ControlType t) { return t == ControlType::Strip; }
 enum class Easing { Linear, EaseIn, EaseOut, EaseInOut, PingPong };
 
 struct AnimationSettings {
@@ -56,7 +58,7 @@ struct Design {
     ValueCurve curve = ValueCurve::Linear;   // value controls: frame index -> value
     qreal skew = 2.0;                        // Skew curve exponent; Log curve decades
 
-    bool usesEndStyle() const { return animation.enabled || type == ControlType::Toggle; }
+    bool usesEndStyle() const { return animation.enabled || type == ControlType::Toggle || type == ControlType::Strip; }
     int frameCount() const;
 
     QJsonObject toJson() const;
@@ -74,6 +76,9 @@ struct Frame {
     qreal t = 0;     // position between Start (0) and End (1), after easing
     int group = 0;   // 0 = normal frames, 1 = pressed frames (a separate row or column)
     QString name;    // e.g. "normal", "pressed", "off", "on", "frame-012"
+    // Option strips: the selected style (style is the unselected one) and the selected option.
+    ButtonStyle selectedStyle;
+    int option = -1;  // -1: none selected
 };
 
 qreal applyEasing(Easing e, qreal x);

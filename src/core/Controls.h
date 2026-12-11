@@ -212,6 +212,54 @@ struct MeterSettings {
     qreal housingPadding = 6;
 };
 
+// A row or column of option buttons where one is selected (a radio / multi-step toggle).
+// The buttons use the Start style (unselected) and End style (selected).
+enum class StripShape { Rectangle, Round, Triangle };
+enum class StripTriangle { Up, Down, Left, Right, Alternate };
+enum class StripLabelPlace { OnButton, Before, After }; // Before = above / left, After = below / right
+
+struct StripSettings {
+    FaderOrientation orientation = FaderOrientation::Horizontal;
+    int count = 4;
+    qreal gap = 8;                   // between buttons (negative overlaps them)
+    StripShape shape = StripShape::Rectangle;
+    StripTriangle triangle = StripTriangle::Up; // Alternate flips every other one
+    bool useStyleSize = true;        // button size from the Style tab's size; else width/height below
+    qreal width = 48;
+    qreal height = 32;
+
+    // Labels: one per option; empty -> its number.
+    QStringList labels;
+    StripLabelPlace labelPlace = StripLabelPlace::OnButton;
+    qreal labelSize = 12;            // labels beside the buttons
+    QColor labelColor = QColor("#d1d5db");
+    QColor labelSelectedColor = QColor("#ffffff");
+    bool labelBold = false;
+    qreal labelGap = 6;
+    QString labelAt(int i) const
+    {
+        return i >= 0 && i < labels.size() && !labels[i].isEmpty() ? labels[i] : QString::number(i + 1);
+    }
+
+    // How the selected option shows (any combination).
+    bool selectedUsesEnd = true;     // the End style
+    bool selectedPressed = false;    // pressed in (the Style tab's pressed settings)
+    bool selectedLed = true;         // its LED lit, the others off
+    bool noneFrame = false;          // an extra first frame with nothing selected
+
+    // Per-option colours of the selected button and its LED.
+    bool optionColorsEnabled = false;
+    QVector<QColor> selectedColors;  // into the End style's first fill colour
+    QVector<QColor> ledColors;       // the LED's on colour
+
+    // A panel behind the strip.
+    bool housing = false;
+    QColor housingColor = QColor("#111827");
+    QColor housingBorder = QColor("#000000");
+    qreal housingPadding = 8;
+    qreal housingRadius = 8;
+};
+
 // Your own artwork in place of the drawn body, cap or housing.
 // A layered SVG can hold both images as groups: knob "body" + "pointer", button
 // "normal" + "pressed", toggle and meter "off" + "on", fader/slider "cap".
@@ -244,6 +292,7 @@ struct ControlSettings {
     KnobSettings knob;
     FaderSettings fader;
     MeterSettings meter;
+    StripSettings strip;
 
     QJsonObject toJson() const;
     static ControlSettings fromJson(const QJsonObject& o);

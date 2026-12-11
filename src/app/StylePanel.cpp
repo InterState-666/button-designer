@@ -70,6 +70,8 @@ void StylePanel::buildText()
             edit->setPlainText(m_style.text.text);
     });
     f->addRow(tr("Label"), edit);
+    // A strip's labels are set per option in the Control tab.
+    showRowIf(f, edit, [this] { return m_type != ControlType::Strip; });
 
     addColor(f, tr("Color"), &m_style.text.color);
     addNumber(f, tr("Size"), &m_style.text.size, 4, 300, tr(" px"));
@@ -488,6 +490,8 @@ void StylePanel::buildLed()
     addChoice<LedPosition>(f, tr("Position"), &l.position,
                            {{tr("Inside, left of the label"), LedPosition::InsideLeft},
                             {tr("Inside, right of the label"), LedPosition::InsideRight},
+                            {tr("Inside, above the label"), LedPosition::InsideTop},
+                            {tr("Inside, below the label"), LedPosition::InsideBottom},
                             {tr("Above the button"), LedPosition::Above},
                             {tr("Below the button"), LedPosition::Below}});
     addChoice<LedShape>(f, tr("Shape"), &l.shape,
@@ -544,7 +548,9 @@ void StylePanel::buildLed()
     QWidget* lv = addNumber(f, tr("Lit when not pressed"), &l.level, 0, 100, tr(" %"));
     lv->setToolTip(tr("0 % = off. Set a different value on the End style to fade the LED in an animation."));
     showRowIf(f, lv, [this] { return m_type == ControlType::Button; });
-    showSectionIf(f, [this] { return m_type == ControlType::Button || m_type == ControlType::Toggle; });
+    showSectionIf(f, [this] {
+        return m_type == ControlType::Button || m_type == ControlType::Toggle || m_type == ControlType::Strip;
+    });
 }
 
 void StylePanel::buildPressed()

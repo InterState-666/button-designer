@@ -713,6 +713,12 @@ LedStyle ButtonRenderer::fittedLed(const ButtonStyle& s)
         const QSizeF k = fitFactor(s.shape.type);
         const qreal edge = 2 * ((s.border.enabled ? s.border.size : 0) + 1);
         room = QSizeF(s.shape.width / k.width() - edge, s.shape.height / k.height() - edge);
+        if (led.stacked()) {
+            // Above or below the label: what the label leaves free.
+            const qreal labelH = std::max(buildText(s.text).size.height(), iconPixelSize(s));
+            if (labelH > 0)
+                room.setHeight(room.height() - labelH - std::max<qreal>(0, led.spacing));
+        }
     } else {
         // Above or below: no wider than the body.
         ButtonStyle bare = s;
@@ -771,7 +777,10 @@ ButtonRenderer::Layout ButtonRenderer::baseLayout(const ButtonStyle& s)
     qreal contentH = std::max(text.size.height(), icon);
     const LedStyle led = fittedLed(s);
     const QSizeF slot = ledSlot(led);
-    if (led.enabled && led.inside()) {
+    if (led.enabled && led.stacked()) {
+        contentH += slot.height() + (contentW > 0 ? led.spacing : 0);
+        contentW = std::max(contentW, slot.width());
+    } else if (led.enabled && led.inside()) {
         contentW += slot.width() + (contentW > 0 ? led.spacing : 0);
         contentH = std::max(contentH, slot.height());
     }
@@ -892,6 +901,8 @@ void paintContent(QPainter& p, const QImage* like, const ButtonStyle& s, const B
     const QPointF center = contentCenter(br, s.shape);
     QPointF origin(center.x() - l.content.width() / 2.0,
                    center.y() - l.content.height() / 2.0);
+    // Vertical centre of the label row (moves when the LED is stacked above or below it).
+    qreal rowY = center.y();
 
     if (s.led.enabled) {
         const LedStyle led = ButtonRenderer::fittedLed(s);
@@ -901,7 +912,26 @@ void paintContent(QPainter& p, const QImage* like, const ButtonStyle& s, const B
         const qreal padX = (slot.width() - lamp.width()) / 2.0, padY = (slot.height() - lamp.height()) / 2.0;
         const bool otherContent = iconSize > 0 || !text.path.isEmpty();
         QRectF ledRect;
-        if (led.inside()) {
+        if (led.stacked()) {
+            // The label row and the LED, one above the other, centred as a block.
+            const qreal labelW = text.size.width() + (iconSize > 0 ? iconSize + spacing : 0);
+            const qreal labelH = std::max(text.size.height(), iconSize);
+            const qreal gap = otherContent ? led.spacing : 0;
+            const bool ledFirst = led.position == LedPosition::InsideTop;
+            qreal y = ledFirst ? origin.y() : origin.y() + l.content.height() - slot.height();
+            // Kept inside the body even when the label is too tall for it.
+            const QSizeF k = fitFactor(s.shape.type);
+            const qreal edge = (s.border.enabled ? s.border.size : 0) + 1;
+            const qreal roomH = br.height() / k.height() - 2 * edge;
+            const qreal lo = center.y() - roomH / 2.0, hi = center.y() + roomH / 2.0 - slot.height();
+            if (hi >= lo)
+                y = std::clamp(y, lo, hi);
+            ledRect = QRectF(QPointF(center.x() - lamp.width() / 2.0, y + padY), lamp);
+            if (otherContent) {
+                rowY = ledFirst ? origin.y() + slot.height() + gap + labelH / 2.0 : origin.y() + labelH / 2.0;
+                origin.setX(center.x() - labelW / 2.0);
+            }
+        } else if (led.inside()) {
             qreal x = origin.x();
             if (led.position == LedPosition::InsideRight)
                 x = origin.x() + l.content.width() - slotW;
@@ -944,9 +974,9 @@ void paintContent(QPainter& p, const QImage* like, const ButtonStyle& s, const B
         } else {
             iconRect = QRectF(origin.x() + text.size.width() + spacing, 0, iconSize, iconSize);
         }
-        iconRect.moveTop(center.y() - iconSize / 2.0);
+        iconRect.moveTop(rowY - iconSize / 2.0);
     }
-    textPos.setY(center.y() - text.size.height() / 2.0);
+    textPos.setY(rowY - text.size.height() / 2.0);
 
     const QPainterPath glyphs = text.path.translated(textPos);
     QPainterPath outline;

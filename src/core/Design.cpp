@@ -1,4 +1,5 @@
 #include "core/Design.h"
+#include "core/OptionStrip.h"
 
 #include "core/Art.h"
 #include <QLinearGradient>
@@ -97,6 +98,8 @@ QSizeF baseCanvas(const Frame& f)
 {
     if (isValueControl(f.type))
         return controlCanvas(kindFor(f.type), f.style, settingsFor(f));
+    if (isStrip(f.type))
+        return stripCanvas(f.style, f.selectedStyle, f.controls.strip);
     if (f.controls.art.enabled)
         return artButtonCanvas(f.controls.art, f.type == ControlType::Toggle, f.style);
     return ButtonRenderer::layout(f.style).canvas;
@@ -106,6 +109,9 @@ QImage renderBase(const Frame& f, qreal scale, QSizeF minCanvas)
 {
     if (isValueControl(f.type))
         return renderControl(kindFor(f.type), f.style, settingsFor(f), f.value, scale, minCanvas);
+    if (isStrip(f.type))
+        return renderStrip(f.style, f.selectedStyle, f.controls.strip, f.option,
+                           f.state == ButtonState::Pressed ? f.option : -1, scale, minCanvas);
     if (f.controls.art.enabled)
         return renderArtButton(f.controls.art, f.type == ControlType::Toggle, f.t >= 0.5, f.style,
                                f.state == ButtonState::Pressed, scale, minCanvas);
@@ -149,7 +155,7 @@ QSizeF naturalCanvas(const Frame& f)
 QPointF bodyCentre(const Frame& f)
 {
     const QSizeF base = baseCanvas(f);
-    if (!isValueControl(f.type) && !f.controls.art.enabled)
+    if (!isValueControl(f.type) && !isStrip(f.type) && !f.controls.art.enabled)
         return ButtonRenderer::layout(f.style).buttonRect.center();
     return QPointF(base.width() / 2.0, base.height() / 2.0);
 }
@@ -556,6 +562,11 @@ QVector<qreal> frameTrack(const Design& d)
     if (isValueControl(d.type)) {
         for (int i = 0; i < n; ++i)
             out << applyCurve(d.curve, d.skew, qreal(i) / (n - 1));
+    } else if (isStrip(d.type)) {
+        const StripSettings& st = d.controls.strip;
+        const int n = std::clamp(st.count, 2, 16) + (st.noneFrame ? 1 : 0);
+        for (int i = 0; i < n; ++i)
+            out << qreal(i) / (n - 1);
     } else if (d.animation.enabled) {
         const bool loop = d.animation.easing == Easing::PingPong;
         for (int i = 0; i < n; ++i)
@@ -624,6 +635,33 @@ QVector<Frame> buildFrames(const Design& d, const QString* label)
         return frames;
     }
 
+    if (isStrip(d.type)) {
+        // One frame per option selected (after an optional "none" frame), and with Include
+        // Pressed a second row with that option held down.
+        const StripSettings& st = d.controls.strip;
+        const int n = std::clamp(st.count, 2, 16);
+        const int first = st.noneFrame ? -1 : 0;
+        for (int group = 0; group < (d.animation.includePressed ? 2 : 1); ++group) {
+            for (int i = first; i < n; ++i) {
+                if (group && i < 0)
+                    continue; // nothing to hold down
+                Frame f;
+                f.type = d.type;
+                f.controls = d.controls;
+                f.style = a; // the reflection settings are shared, as on toggles
+                f.selectedStyle = b;
+                f.option = i;
+                f.state = group ? ButtonState::Pressed : ButtonState::Normal;
+                f.group = group;
+                f.t = qreal(i - first) / (n - 1 - first); // position along the frames, 0..1
+                f.name = i < 0 ? QStringLiteral("none")
+                               : QStringLiteral("option-%1%2").arg(i + 1, 2, 10, QLatin1Char('0')).arg(group ? "-pressed" : "");
+                frames.push_back(f);
+            }
+        }
+        return frames;
+    }
+
     if (!d.animation.enabled) {
         if (toggle) {
             frames.push_back(simpleFrame(a, ButtonState::Normal, 0, 0, QStringLiteral("off")));
@@ -667,7 +705,7 @@ QJsonObject Design::toJson() const
 {
     QJsonObject o;
     o["version"] = 2;
-    static const char* names[] = {"button", "toggle", "knob", "fader", "slider", "meter"};
+    static const char* names[] = {"button", "toggle", "knob", "fader", "slider", "meter", "strip"};
     o["control"] = names[int(type)];
     o["controls"] = controls.toJson();
     o["curve"] = QJsonObject{{"type", int(curve)}, {"amount", skew}};
@@ -694,9 +732,9 @@ Design Design::fromJson(const QJsonObject& o)
         d.start = d.end = ButtonStyle::fromJson(o);
         return d;
     }
-    static const char* names[] = {"button", "toggle", "knob", "fader", "slider", "meter"};
+    static const char* names[] = {"button", "toggle", "knob", "fader", "slider", "meter", "strip"};
     const QString ctl = o.value("control").toString();
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 7; ++i)
         if (ctl == QLatin1String(names[i]))
             d.type = ControlType(i);
     d.controls = ControlSettings::fromJson(o.value("controls").toObject());

@@ -69,8 +69,8 @@ TickColorsDialog::TickColorsDialog(const Spec& spec, QWidget* parent) : QDialog(
     auto* side = new QVBoxLayout;
     auto* target = new QGroupBox(tr("Quick fills colour"));
     auto* tv = new QVBoxLayout(target);
-    auto* toLit = new QRadioButton(tr("Lit (on) colours"));
-    auto* toOff = new QRadioButton(tr("Off colours"));
+    auto* toLit = new QRadioButton(spec.litFill);
+    auto* toOff = new QRadioButton(spec.offFill);
     toLit->setChecked(true);
     tv->addWidget(toLit);
     tv->addWidget(toOff);
@@ -165,18 +165,20 @@ void TickColorsDialog::rebuildRows()
         delete it;
     }
     auto bold = [](const QString& t) { return new QLabel(QStringLiteral("<b>%1</b>").arg(t.toHtmlEscaped())); };
-    m_grid->addWidget(bold(tr("Tick")), 0, 0);
-    m_grid->addWidget(bold(m_spec.valueHeader), 0, 1);
+    m_grid->addWidget(bold(m_spec.rowHeader), 0, 0);
+    if (!m_spec.valueHeader.isEmpty()) // an empty header hides the value column
+        m_grid->addWidget(bold(m_spec.valueHeader), 0, 1);
     if (m_spec.where)
         m_grid->addWidget(bold(m_spec.whereHeader), 0, 2);
     m_grid->addWidget(bold(m_spec.litHeader), 0, 3);
     if (m_spec.withOff)
-        m_grid->addWidget(bold(tr("Off")), 0, 4);
+        m_grid->addWidget(bold(m_spec.offHeader), 0, 4);
     const int n = int(m_colors.size());
     for (int i = 0; i < n; ++i) {
         const qreal t = n == 1 ? 0.5 : qreal(i) / (m_spec.wraps ? n : n - 1);
         m_grid->addWidget(new QLabel(QString::number(i + 1)), i + 1, 0);
-        m_grid->addWidget(new QLabel(QStringLiteral("%1 %").arg(qRound(t * 100))), i + 1, 1);
+        if (!m_spec.valueHeader.isEmpty())
+            m_grid->addWidget(new QLabel(QStringLiteral("%1 %").arg(qRound(t * 100))), i + 1, 1);
         if (m_spec.where)
             m_grid->addWidget(new QLabel(m_spec.where(i)), i + 1, 2);
         auto* b = new ColorButton;
@@ -189,7 +191,8 @@ void TickColorsDialog::rebuildRows()
         m_buttons.push_back(b);
         auto* ob = new ColorButton;
         ob->setColor(m_off[i]);
-        ob->setToolTip(tr("Colour when the tick is not lit (Light up ticks with the value)"));
+        if (m_spec.offHeader == tr("Off"))
+            ob->setToolTip(tr("Colour when the tick is not lit (Light up ticks with the value)"));
         connect(ob, &ColorButton::colorChanged, this, [this, i](const QColor& c) {
             m_off[i] = c;
             emit colorsChanged(m_colors, m_off);
